@@ -1,0 +1,4 @@
+# Development tooling. The application itself has no third-party runtime
+# dependencies yet (see pyproject.toml). Pin exact versions so every team
+# member and CI run the same tools.
+mypy==2.4.1

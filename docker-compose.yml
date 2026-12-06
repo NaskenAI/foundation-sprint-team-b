@@ -1,0 +1,74 @@
+# Local development stack for Team B.
+# All configuration and secrets come from the .env file (copy .env.example).
+# Images are pinned to exact tags; never use "latest".
+
+name: foundation-sprint-team-b
+
+services:
+  postgres:
+    image: postgres:17.12-alpine3.24
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      # Named volume (not a bind mount) so it works the same on Windows,
+      # macOS and Linux without file-permission problems.
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # TODO(MinIO): Waiting on a team decision. MinIO no longer publishes
+  # official images (minio/minio can't be pulled; the upstream repo is
+  # archived). When the image is agreed, uncomment this block, set the
+  # exact pinned image tag, and add "minio" to app.depends_on.
+  # See README.md, "Open decision: MinIO image".
+  #
+  # minio:
+  #   image: <PINNED-IMAGE:EXACT-TAG>
+  #   restart: unless-stopped
+  #   command: ["server", "/data", "--console-address", ":9001"]
+  #   environment:
+  #     MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+  #     MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+  #   ports:
+  #     - "${MINIO_API_HOST_PORT:-9000}:9000"
+  #     - "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
+  #   volumes:
+  #     - minio-data:/data
+  #   healthcheck:
+  #     test: ["CMD", "mc", "ready", "local"]
+  #     interval: 5s
+  #     timeout: 5s
+  #     retries: 10
+  #     start_period: 10s
+
+  app:
+    build:
+      context: .
+    image: foundation-sprint-team-b-app:dev
+    restart: unless-stopped
+    environment:
+      APP_PORT: "8000"
+      DATABASE_HOST: postgres
+      DATABASE_PORT: "5432"
+      DATABASE_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      DATABASE_NAME: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+      # S3_ENDPOINT / S3_ACCESS_KEY / S3_SECRET_KEY are added with MinIO.
+    ports:
+      - "${APP_HOST_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  # minio-data:
