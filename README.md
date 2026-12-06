@@ -19,7 +19,6 @@ Likhitha (`@LikhithaNT`), Siddartha (`@sidda2026-star`).
 # Windows (PowerShell)
 git clone https://github.com/NaskenAI/foundation-sprint-team-b.git
 cd foundation-sprint-team-b
-Copy-Item .env.example .env
 docker compose up -d --build --wait
 docker compose ps
 ```
@@ -28,7 +27,6 @@ docker compose ps
 # macOS / Linux
 git clone https://github.com/NaskenAI/foundation-sprint-team-b.git
 cd foundation-sprint-team-b
-cp .env.example .env
 docker compose up -d --build --wait
 docker compose ps
 ```
@@ -37,8 +35,9 @@ Check the app is running: open <http://localhost:8000/health>. You should see `{
 
 Stop everything with `docker compose down`. Add `-v` to also delete the database volume.
 
-If a port is already in use (for example, you have PostgreSQL installed locally), change
-`POSTGRES_HOST_PORT` / `APP_HOST_PORT` in your `.env`. Don't edit `docker-compose.yml`.
+No `.env` file is needed: every setting has a local-dev-only default. To override
+something, for example a port that's already in use, copy `.env.example` to `.env`
+and edit it there. Don't edit `docker-compose.yml`.
 
 ## Services
 
@@ -48,7 +47,10 @@ If a port is already in use (for example, you have PostgreSQL installed locally)
 | `minio`    | `alpine/minio:RELEASE.2025-10-15T17-29-55Z` (pinned by digest) | 9000 (API) / 9101 (console) |
 | `app`      | built from `Dockerfile` (`python:3.12.16-slim-bookworm`) | 8000 |
 
-All configuration and secrets come from `.env`, which is git-ignored. Never commit real credentials.
+Ports are bound to `127.0.0.1`, so the services are reachable only from your own
+machine. The default credentials (`local-dev-only`) are placeholders, not secrets.
+Never reuse them anywhere else, and never commit real credentials. Put overrides in
+`.env`, which is git-ignored.
 
 The MinIO console is at <http://localhost:9101>. (Host port 9101 is used instead of 9001 because Windows often reserves 9001.) Log in with `MINIO_ROOT_USER` /
 `MINIO_ROOT_PASSWORD` from your `.env`.

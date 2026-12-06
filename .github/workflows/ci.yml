@@ -25,8 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Create .env from example
-        run: cp .env.example .env
+      # No .env on purpose: this tests the plain clone-and-run path.
       - name: Validate compose file
         run: docker compose config --quiet
       - name: Check images are pinned (no "latest", no untagged images)
