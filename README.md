@@ -45,22 +45,23 @@ If a port is already in use (for example, you have PostgreSQL installed locally)
 | Service    | Image                          | Host port (default) |
 |------------|--------------------------------|---------------------|
 | `postgres` | `postgres:17.12-alpine3.24`    | 5432                |
-| `minio`    | **not yet enabled – see below**| 9000 / 9001         |
+| `minio`    | `alpine/minio:RELEASE.2025-10-15T17-29-55Z` (pinned by digest) | 9000 (API) / 9101 (console) |
 | `app`      | built from `Dockerfile` (`python:3.12.16-slim-bookworm`) | 8000 |
 
 All configuration and secrets come from `.env`, which is git-ignored. Never commit real credentials.
 
-### Open decision: MinIO image
+The MinIO console is at <http://localhost:9101>. (Host port 9101 is used instead of 9001 because Windows often reserves 9001.) Log in with `MINIO_ROOT_USER` /
+`MINIO_ROOT_PASSWORD` from your `.env`.
+
+### MinIO image
 
 MinIO no longer publishes official container images. `minio/minio` can't be pulled
-from Docker Hub or Quay, and the upstream repository is archived. The `minio` service
-is already written in `docker-compose.yml`, but it's commented out until the team
-agrees on a source. The options are:
-
-1. A community rebuild of the last upstream release, pinned by tag and digest
-   (for example `alpine/minio:RELEASE.2025-10-15T17-29-55Z`).
-2. Build MinIO from the pinned upstream source tag in our own Dockerfile.
-3. Use an S3-compatible alternative, if the sprint requirements allow it.
+from Docker Hub or Quay, and the upstream repository is archived. The Tech Lead chose
+`alpine/minio:RELEASE.2025-10-15T17-29-55Z`, a community rebuild of the final upstream
+release. It's pinned by tag **and** sha256 digest, so every machine pulls exactly the
+same image. Because a third party builds it and it won't get updates, review this
+choice before production use. The alternatives are building from upstream source or
+switching to another S3-compatible store.
 
 ## Type checking
 

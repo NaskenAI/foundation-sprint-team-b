@@ -25,30 +25,32 @@ services:
       retries: 10
       start_period: 10s
 
-  # TODO(MinIO): Waiting on a team decision. MinIO no longer publishes
-  # official images (minio/minio can't be pulled; the upstream repo is
-  # archived). When the image is agreed, uncomment this block, set the
-  # exact pinned image tag, and add "minio" to app.depends_on.
-  # See README.md, "Open decision: MinIO image".
-  #
-  # minio:
-  #   image: <PINNED-IMAGE:EXACT-TAG>
-  #   restart: unless-stopped
-  #   command: ["server", "/data", "--console-address", ":9001"]
-  #   environment:
-  #     MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
-  #     MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
-  #   ports:
-  #     - "${MINIO_API_HOST_PORT:-9000}:9000"
-  #     - "${MINIO_CONSOLE_HOST_PORT:-9001}:9001"
-  #   volumes:
-  #     - minio-data:/data
-  #   healthcheck:
-  #     test: ["CMD", "mc", "ready", "local"]
-  #     interval: 5s
-  #     timeout: 5s
-  #     retries: 10
-  #     start_period: 10s
+  minio:
+    # MinIO no longer publishes official images (minio/minio is unavailable
+    # and the upstream repo is archived). Decision by Tech Lead: use the
+    # community rebuild of the final upstream release, pinned by tag AND
+    # digest so the exact same image is pulled on every machine.
+    # See README.md, "MinIO image".
+    image: alpine/minio:RELEASE.2025-10-15T17-29-55Z@sha256:cf23643a6cf9ce159c57643ceb88279e431262282428c9e0bf3a7ef1a97e84b4
+    restart: unless-stopped
+    # The image runs as the non-root "minio" user, but its /data directory
+    # is owned by root. So store data under /home/minio, which that user owns.
+    command: ["server", "/home/minio/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+    ports:
+      - "${MINIO_API_HOST_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_HOST_PORT:-9101}:9001"
+    volumes:
+      - minio-data:/home/minio
+    healthcheck:
+      # This image ships without mc and curl. Busybox wget is available.
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
   app:
     build:
@@ -62,13 +64,17 @@ services:
       DATABASE_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       DATABASE_NAME: ${POSTGRES_DB:?set POSTGRES_DB in .env}
-      # S3_ENDPOINT / S3_ACCESS_KEY / S3_SECRET_KEY are added with MinIO.
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER in .env}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
     ports:
       - "${APP_HOST_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
+      minio:
+        condition: service_healthy
 
 volumes:
   postgres-data:
-  # minio-data:
+  minio-data:
