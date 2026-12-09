@@ -151,6 +151,9 @@ def validate_dataset(fields: Mapping[str, object]) -> DatasetEntry:
     Raises a ``DatasetRegistrationError`` for the first rule that fails.
     Fields are checked in the order of ``FIELD_NAMES``. Nothing is trimmed,
     re-cased, defaulted or guessed.
+
+    Every value must be submitted as text: pass ``"SYNTHETIC"``, not
+    ``Classification.SYNTHETIC``. An enum member is refused as not text.
     """
     for name in fields:
         if name not in FIELD_NAMES:

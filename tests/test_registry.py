@@ -9,7 +9,6 @@ All data in this file is synthetic. No real patient data, de-identified or
 otherwise, may be used in tests.
 """
 
-import dataclasses
 from collections.abc import Mapping
 
 import pytest
@@ -43,6 +42,14 @@ MISSING_VALUES = [
     pytest.param("", id="empty-string"),
     pytest.param("   ", id="spaces-only"),
     pytest.param("\t\n", id="tab-and-newline-only"),
+    # No-break space and em space: whitespace, but not ASCII whitespace.
+    pytest.param("  ", id="unicode-whitespace-only"),
+]
+
+NON_TEXT_VALUES = [
+    pytest.param(42, id="number"),
+    pytest.param(["text in a list"], id="list"),
+    pytest.param(True, id="boolean"),
 ]
 
 
@@ -142,7 +149,7 @@ def test_registered_entry_is_immutable(
 ) -> None:
     entry = registry.register_dataset(valid_fields)
 
-    with pytest.raises(dataclasses.FrozenInstanceError):
+    with pytest.raises(AttributeError):
         setattr(entry, "provenance", "changed after registration")
 
     assert registry.get("ds_example_001").provenance == valid_fields["provenance"]
@@ -230,6 +237,23 @@ def test_missing_required_field_is_rejected_and_named_in_the_error(
     assert_empty(registry)
 
 
+@pytest.mark.parametrize("field", ALL_FIELDS)
+@pytest.mark.parametrize("value", NON_TEXT_VALUES)
+def test_field_that_is_not_text_is_rejected_and_named_in_the_error(
+    registry: DatasetRegistry,
+    valid_fields: dict[str, object],
+    field: str,
+    value: object,
+) -> None:
+    fields = with_value(valid_fields, field, value)
+
+    with pytest.raises(InvalidValueError) as raised:
+        registry.register_dataset(fields)
+
+    assert raised.value.field == field
+    assert_empty(registry)
+
+
 def test_empty_submission_is_rejected(registry: DatasetRegistry) -> None:
     with pytest.raises(MissingFieldError):
         registry.register_dataset({})
@@ -267,6 +291,27 @@ def test_classification_other_than_synthetic_is_rejected(
 
 def test_synthetic_is_the_only_classification_that_exists() -> None:
     assert [member.value for member in Classification] == ["SYNTHETIC"]
+
+
+def test_public_and_internal_are_the_only_visibilities_that_exist() -> None:
+    assert [member.value for member in Visibility] == ["PUBLIC", "INTERNAL"]
+
+
+def test_first_failing_field_in_field_order_is_the_one_reported(
+    registry: DatasetRegistry, valid_fields: dict[str, object]
+) -> None:
+    """Classification is checked before provenance, and only one error is raised."""
+    fields = with_value(
+        with_value(valid_fields, "classification", "DEIDENTIFIED"),
+        "provenance",
+        ABSENT,
+    )
+
+    with pytest.raises(InvalidValueError) as raised:
+        registry.register_dataset(fields)
+
+    assert raised.value.field == "classification"
+    assert_empty(registry)
 
 
 @pytest.mark.parametrize(
