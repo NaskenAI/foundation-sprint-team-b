@@ -78,7 +78,10 @@ mypy is configured in `pyproject.toml` (`strict = true`, `warn_unreachable = tru
 
 ## Contributing
 
-- `main` is protected. Never push directly to it. Work on a branch and open a pull request.
+- Never push directly to `main`. Work on a branch and open a pull request.
 - Each PR needs **1 approving review from a code owner** (any teammate other than the
-  author) and passing CI checks (`typecheck`, `compose`). These rules apply to admins too.
+  author) and passing CI checks (`typecheck`, `compose`, `test`). These rules apply to admins too.
+- GitHub cannot enforce these rules yet: branch protection and rulesets need GitHub Team
+  (or a public repository), and this is a private repository on the Free plan. Until that
+  changes, the rules are a team agreement, and whoever merges must check them first.
 - Fill in every section of the PR template.
