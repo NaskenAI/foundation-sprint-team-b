@@ -1,0 +1,162 @@
+"""Source Fact Ledger: what happened to every fact the source asserted.
+
+CLAUDE.md: "Every source fact ends in exactly one of: EMITTED, QUARANTINED,
+EXCLUDED, LEDGER_ONLY." A ``LedgerEntry`` records one source fact and which of
+those four states it ended in.
+
+``LEDGER_ONLY`` is the state that keeps reconciliation honest. The source said
+something real, it is preserved here with its coordinates and raw value, and
+no base R4 element was the right home for it. That is a knowledge gap to
+review, not data loss.
+
+The control this module carries: a placement without a reason code raises
+``MissingReasonError``, unless its status is ``EMITTED``.
+
+A broken rule here is a programming error, so the constructors raise. Bad
+source data is not an error here: it is a valid entry whose status is
+``QUARANTINED``.
+
+This module holds no FHIR logic. ``resource_ref`` and ``fhir_path`` are text
+supplied by projection. It never creates an id: ``fact_id`` is always given.
+"""
+
+import enum
+import re
+from dataclasses import dataclass
+from typing import Final
+
+from foundation_sprint.entities import SourceCoordinates, SourceValue
+
+# A machine-readable reason code, for example "NO_BASE_R4_ELEMENT".
+_REASON_CODE_PATTERN: Final = re.compile(r"[A-Z][A-Z0-9_]*")
+
+
+def _is_blank(value: str | None) -> bool:
+    return value is None or value.strip() == ""
+
+
+class PlacementStatus(enum.Enum):
+    """Where a source fact ended. Every fact ends in exactly one of these."""
+
+    EMITTED = "EMITTED"
+    """Written into the FHIR output, at a named resource and path."""
+
+    LEDGER_ONLY = "LEDGER_ONLY"
+    """Real and preserved here, but no base R4 element is its home."""
+
+    QUARANTINED = "QUARANTINED"
+    """Bad or ambiguous. Held for someone to resolve."""
+
+    EXCLUDED = "EXCLUDED"
+    """Left out on purpose, under a named rule."""
+
+
+class MissingReasonError(ValueError):
+    """A fact that was not emitted has no reason code."""
+
+    def __init__(self, status: PlacementStatus) -> None:
+        super().__init__(
+            f"Placement: {status.value} requires a reason_code. "
+            "Only EMITTED may have none"
+        )
+        self.status = status
+
+
+@dataclass(frozen=True, slots=True)
+class ReconcilableUnit:
+    """What counts as one fact: accession, local code and repetition.
+
+    ``accession`` and ``local_code`` are kept exactly as authored, even when
+    blank, so that a fact with a missing key can still be recorded as
+    ``QUARANTINED``. ``repetition`` counts from 1.
+    """
+
+    accession: str
+    local_code: str
+    repetition: int
+
+    def __post_init__(self) -> None:
+        if self.repetition < 1:
+            raise ValueError(
+                f"ReconcilableUnit.repetition must be 1 or more, got {self.repetition}"
+            )
+
+
+@dataclass(frozen=True, slots=True)
+class Placement:
+    """The state a fact ended in, and why.
+
+    ``reason_code`` is the machine-readable reason. ``reason`` is optional
+    text for a person to read and never replaces the code. ``reason_rule``
+    names the rule that excluded the fact.
+    """
+
+    status: PlacementStatus
+    resource_ref: str | None = None
+    fhir_path: str | None = None
+    reason_code: str | None = None
+    reason: str | None = None
+    reason_rule: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.status is PlacementStatus.EMITTED:
+            if _is_blank(self.resource_ref) or _is_blank(self.fhir_path):
+                raise ValueError(
+                    "Placement: EMITTED requires resource_ref and fhir_path"
+                )
+        else:
+            if _is_blank(self.reason_code):
+                raise MissingReasonError(self.status)
+            if self.resource_ref is not None or self.fhir_path is not None:
+                raise ValueError(
+                    f"Placement: {self.status.value} must not have a "
+                    "resource_ref or fhir_path, because the fact is not in the output"
+                )
+        if self.reason_code is not None and (
+            _REASON_CODE_PATTERN.fullmatch(self.reason_code) is None
+        ):
+            raise ValueError(
+                "Placement.reason_code must be a code such as "
+                f"'NO_BASE_R4_ELEMENT', not free text. Got {self.reason_code!r}"
+            )
+        if self.status is PlacementStatus.EXCLUDED and _is_blank(self.reason_rule):
+            raise ValueError("Placement: EXCLUDED requires a reason_rule")
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerEntry:
+    """One source fact and where it ended.
+
+    ``value`` is the source cell itself, so the raw text, the normalised
+    value, the rule that produced it and the exact coordinates always travel
+    together and cannot drift apart.
+    """
+
+    fact_id: str
+    value: SourceValue
+    reconcilable_unit: ReconcilableUnit
+    placement: Placement
+
+    def __post_init__(self) -> None:
+        if _is_blank(self.fact_id):
+            raise ValueError("LedgerEntry.fact_id must not be empty or whitespace")
+
+    @property
+    def source_coordinates(self) -> SourceCoordinates:
+        """The file, row and column the fact came from."""
+        return self.value.coordinates
+
+    @property
+    def raw_value(self) -> str:
+        """The value exactly as it appeared in the source."""
+        return self.value.raw
+
+    @property
+    def normalized_value(self) -> object | None:
+        """The normalised value, or ``None`` if there is none."""
+        return self.value.normalized
+
+    @property
+    def normalization_rule(self) -> str:
+        """The rule that normalised the value, as ``name@version``."""
+        return self.value.normalization_rule
