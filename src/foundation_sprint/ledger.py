@@ -68,7 +68,8 @@ class ReconcilableUnit:
 
     ``accession`` and ``local_code`` are kept exactly as authored, even when
     blank, so that a fact with a missing key can still be recorded as
-    ``QUARANTINED``. ``repetition`` counts from 1.
+    ``QUARANTINED``. ``LedgerEntry`` refuses a blank key in any other state.
+    ``repetition`` counts from 1.
     """
 
     accession: str
@@ -76,6 +77,14 @@ class ReconcilableUnit:
     repetition: int
 
     def __post_init__(self) -> None:
+        # Checked at run time too: entries built from a file bypass mypy.
+        # ``True`` is an int in Python, so compare the exact type.
+        repetition: object = self.repetition
+        if type(repetition) is not int:
+            raise ValueError(
+                "ReconcilableUnit.repetition must be a whole number, "
+                f"got {repetition!r}"
+            )
         if self.repetition < 1:
             raise ValueError(
                 f"ReconcilableUnit.repetition must be 1 or more, got {self.repetition}"
@@ -99,6 +108,13 @@ class Placement:
     reason_rule: str | None = None
 
     def __post_init__(self) -> None:
+        # Checked at run time too: entries built from a file bypass mypy, and
+        # the text "EXCLUDED" would otherwise skip every rule below.
+        status: object = self.status
+        if not isinstance(status, PlacementStatus):
+            raise ValueError(
+                f"Placement.status must be a PlacementStatus, got {status!r}"
+            )
         if self.status is PlacementStatus.EMITTED:
             if _is_blank(self.resource_ref) or _is_blank(self.fhir_path):
                 raise ValueError(
@@ -140,6 +156,13 @@ class LedgerEntry:
     def __post_init__(self) -> None:
         if _is_blank(self.fact_id):
             raise ValueError("LedgerEntry.fact_id must not be empty or whitespace")
+        unit = self.reconcilable_unit
+        key_is_blank = _is_blank(unit.accession) or _is_blank(unit.local_code)
+        if key_is_blank and self.placement.status is not PlacementStatus.QUARANTINED:
+            raise ValueError(
+                "LedgerEntry: a fact with a blank accession or local code must be "
+                f"QUARANTINED, not {self.placement.status.value}"
+            )
 
     @property
     def source_coordinates(self) -> SourceCoordinates:

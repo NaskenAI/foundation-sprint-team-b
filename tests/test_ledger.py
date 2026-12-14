@@ -10,6 +10,7 @@ data.
 
 import dataclasses
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -149,6 +150,27 @@ def test_ledger_only_entry_keeps_the_fact_and_says_why_it_has_no_home() -> None:
     assert entry.source_coordinates.column == "PERFORMING_TECH"
 
 
+@pytest.mark.parametrize(
+    "status",
+    [
+        pytest.param("PLACED", id="a-fifth-state"),
+        pytest.param("EXCLUDED", id="real-name-as-text"),
+        pytest.param(None, id="null"),
+        pytest.param(1, id="number"),
+    ],
+)
+def test_status_that_is_not_a_placement_status_is_rejected(status: Any) -> None:
+    """Entries built from a file are not checked by mypy, so the code checks."""
+    with pytest.raises(ValueError):
+        Placement(
+            status=status,
+            resource_ref="Observation/obs-example-1",
+            fhir_path="Observation.valueQuantity.value",
+            reason_code="EXAMPLE_REASON",
+            reason_rule="example_rule@v1",
+        )
+
+
 # --- A reason is mandatory unless the fact was emitted ------------------------
 
 
@@ -201,8 +223,10 @@ def test_reason_code_must_be_machine_readable(reason_code: str) -> None:
 def test_emitted_placement_must_name_its_resource_and_path(
     field: str, value: str | None
 ) -> None:
+    changes: dict[str, Any] = {field: value}
+
     with pytest.raises(ValueError):
-        dataclasses.replace(emitted(), **{field: value})
+        dataclasses.replace(emitted(), **changes)
 
 
 @pytest.mark.parametrize("status", NOT_EMITTED)
@@ -210,8 +234,10 @@ def test_emitted_placement_must_name_its_resource_and_path(
 def test_fact_that_was_not_emitted_cannot_claim_a_place_in_the_output(
     status: PlacementStatus, field: str
 ) -> None:
+    changes: dict[str, Any] = {field: "Observation/obs-example-1"}
+
     with pytest.raises(ValueError):
-        dataclasses.replace(not_emitted(status), **{field: "Observation/obs-example-1"})
+        dataclasses.replace(not_emitted(status), **changes)
 
 
 @pytest.mark.parametrize("reason_rule", BLANK_TEXT)
@@ -248,6 +274,19 @@ def test_repetition_counts_from_one(repetition: int) -> None:
         make_unit(repetition=repetition)
 
 
+@pytest.mark.parametrize(
+    "repetition",
+    [
+        pytest.param(True, id="boolean"),
+        pytest.param(1.5, id="fraction"),
+        pytest.param("1", id="text"),
+    ],
+)
+def test_repetition_must_be_a_whole_number(repetition: Any) -> None:
+    with pytest.raises(ValueError):
+        make_unit(repetition=repetition)
+
+
 def test_fact_with_a_blank_accession_can_still_be_recorded_as_quarantined() -> None:
     """A missing natural key is data, not a crash: the fact is quarantined."""
     entry = LedgerEntry(
@@ -262,6 +301,58 @@ def test_fact_with_a_blank_accession_can_still_be_recorded_as_quarantined() -> N
     )
 
     assert entry.reconcilable_unit.accession == ""
+    assert entry.placement.status is PlacementStatus.QUARANTINED
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        PlacementStatus.EMITTED,
+        PlacementStatus.LEDGER_ONLY,
+        PlacementStatus.EXCLUDED,
+    ],
+)
+@pytest.mark.parametrize(
+    ("accession", "local_code"),
+    [
+        pytest.param("", "LAB0231", id="empty-accession"),
+        pytest.param("   ", "LAB0231", id="spaces-only-accession"),
+        pytest.param("ACC-2026-114872", "", id="empty-local-code"),
+        pytest.param("ACC-2026-114872", "\t", id="tab-only-local-code"),
+    ],
+)
+def test_fact_with_a_blank_natural_key_must_be_quarantined(
+    status: PlacementStatus, accession: str, local_code: str
+) -> None:
+    """A missing natural key is quarantined. It never ends in another state."""
+    placement = (
+        emitted() if status is PlacementStatus.EMITTED else not_emitted(status)
+    )
+
+    with pytest.raises(ValueError):
+        LedgerEntry(
+            fact_id="fct_example_0005",
+            value=make_value(),
+            reconcilable_unit=ReconcilableUnit(
+                accession=accession, local_code=local_code, repetition=1
+            ),
+            placement=placement,
+        )
+
+
+def test_fact_with_a_blank_local_code_can_be_recorded_as_quarantined() -> None:
+    entry = LedgerEntry(
+        fact_id="fct_example_0006",
+        value=make_value(),
+        reconcilable_unit=ReconcilableUnit(
+            accession="ACC-2026-114872", local_code="", repetition=1
+        ),
+        placement=Placement(
+            status=PlacementStatus.QUARANTINED, reason_code="MISSING_LOCAL_CODE"
+        ),
+    )
+
+    assert entry.reconcilable_unit.local_code == ""
     assert entry.placement.status is PlacementStatus.QUARANTINED
 
 
