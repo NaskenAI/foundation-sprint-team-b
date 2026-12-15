@@ -21,8 +21,17 @@ from foundation_sprint.entities import (
     TransformationRun,
 )
 
-FILE = "fixture_1/lab_results.csv"
-COLUMNS = ("PATIENT_ID", "ACC_NO", "TEST_CODE", "TEST_NAME", "RESULT_VAL", "SPECIMEN")
+FILE = "fixtures/lab_001.csv"
+COLUMNS = (
+    "PATIENT_ID",
+    "ACC_NO",
+    "TEST_CODE",
+    "TEST_NAME",
+    "RESULT_VAL",
+    "RESULT_UNIT",
+    "REF_RANGE",
+    "COLL_DATE",
+)
 SHA = "a" * 64
 
 
@@ -180,7 +189,7 @@ def test_blank_cell_is_empty_not_failed(raw: str) -> None:
         normalized=None,
         normalization_rule="trim@v1",
         parse_status=ParseStatus.EMPTY,
-        coordinates=at("SPECIMEN"),
+        coordinates=at("RESULT_UNIT"),
     )
     assert value.raw == raw
     assert value.parse_status is ParseStatus.EMPTY
