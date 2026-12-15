@@ -49,7 +49,8 @@ COLUMNS = [
     "COLL_DATE",
 ]
 
-# The local code that appears nowhere else and cannot be mapped.
+# The one local code that is meant to have no mapping. Two mappable codes
+# (LAB0655, LAB0788) also appear only once, so "appears once" is not the rule.
 UNMAPPABLE_CODE = "ZZ9907"
 
 NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?")
@@ -156,7 +157,7 @@ def test_two_absent_rows_with_their_reasons(rows: list[dict[str, str]]) -> None:
     assert sorted(absent) == ["Not done", "Sample rejected"]
 
 
-def test_one_unmappable_local_code_that_appears_nowhere_else(
+def test_one_row_with_the_unmappable_local_code(
     rows: list[dict[str, str]],
 ) -> None:
     assert [row["TEST_CODE"] for row in rows].count(UNMAPPABLE_CODE) == 1
@@ -274,7 +275,12 @@ def test_key_columns_are_never_blank(rows: list[dict[str, str]], column: str) ->
 def test_every_row_loads_as_a_source_record_with_raw_text_unchanged(
     rows: list[dict[str, str]],
 ) -> None:
-    """The fixture fits the core entities, and no cell is altered on the way."""
+    """The fixture fits the core entities, and no cell is altered on the way.
+
+    Nothing is parsed here. A SourceValue with no normalized value must be
+    EMPTY or FAILED, so FAILED is used only to build the record. It does not
+    mean the cell failed to parse.
+    """
     for number, row in enumerate(rows, start=1):
         record = SourceRecord(
             source_system_id="DEMO_LIS",

@@ -25,8 +25,13 @@ read every `*.csv` in this folder.
 | 2 | Comparators: `<0.01` and `>1000` |
 | 2 | Value and unit in one field, with `RESULT_UNIT` empty |
 | 2 | Absent with reason: `Not done`, `Sample rejected` |
-| 1 | A local code that appears nowhere else and cannot be mapped: `ZZ9907` |
+| 1 | A local code that cannot be mapped: `ZZ9907` |
 | 1 | Repeat measurement: same `ACC_NO` and `TEST_CODE` as an earlier row |
+
+The fixture has six local codes. Five are meant to be mapped: `LAB0231`,
+`LAB0412`, `LAB0518`, `LAB0655` and `LAB0788`. `ZZ9907` is the only one meant
+to stay unresolved. Appearing once does not make a code unmappable: `LAB0655`
+and `LAB0788` also appear once each.
 
 Cells are kept exactly as authored. Do not trim, re-format or convert them.
 
