@@ -195,7 +195,16 @@ def test_rule_with_name_and_version_is_accepted(rule: str) -> None:
 
 @pytest.mark.parametrize(
     "rule",
-    ["parse_decimal", "parse_decimal@", "@v3", "parse_decimal@3", "parse decimal@v3", ""],
+    [
+        "parse_decimal",
+        "parse_decimal@",
+        "@v3",
+        "parse_decimal@3",
+        "parse decimal@v3",
+        "",
+        "trim@v1x",
+        "trim@v1\n",
+    ],
 )
 def test_rule_without_name_and_version_is_rejected(rule: str) -> None:
     with pytest.raises(ValueError, match="name@version"):
@@ -206,6 +215,11 @@ def test_parsed_value_must_have_a_normalized_value() -> None:
     with pytest.raises(ValueError, match="PARSED"):
         dataclasses.replace(make_value(), normalized=None)
 
+@pytest.mark.parametrize("zero", [Decimal("0"), 0])
+def test_parsed_zero_is_a_valid_value(zero: object) -> None:
+    value = dataclasses.replace(make_value(), normalized=zero)
+    assert value.normalized == zero
+    assert value.parse_status is ParseStatus.PARSED
 
 @pytest.mark.parametrize("status", [ParseStatus.FAILED, ParseStatus.EMPTY])
 def test_unparsed_value_must_not_have_a_normalized_value(status: ParseStatus) -> None:
@@ -330,6 +344,10 @@ def test_record_needs_at_least_one_value() -> None:
     with pytest.raises(ValueError, match="at least one"):
         dataclasses.replace(make_record(), values=())
 
+@pytest.mark.parametrize("field", ["source_system_id", "schema_id"])
+def test_record_fields_are_required(field: str) -> None:
+    with pytest.raises(ValueError, match=field):
+        dataclasses.replace(make_record(), **blank(field, ""))
 
 @pytest.mark.parametrize("row", [0, -3])
 def test_record_row_starts_at_one(row: int) -> None:
@@ -348,7 +366,7 @@ def test_run_fields_are_required(field: str) -> None:
         dataclasses.replace(make_run(), **blank(field, ""))
 
 
-@pytest.mark.parametrize("sha", ["", "a" * 63, "A" * 64, "g" * 64])
+@pytest.mark.parametrize("sha", ["", "a" * 63, "a" * 65, "A" * 64, "g" * 64])
 def test_run_input_hash_must_be_sha256_hex(sha: str) -> None:
     with pytest.raises(ValueError, match="sha256"):
         dataclasses.replace(make_run(), input_sha256=sha)
