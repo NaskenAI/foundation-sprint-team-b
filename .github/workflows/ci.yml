@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: mypy src
+
+  compose:
+    name: compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # No .env on purpose: this tests the plain clone-and-run path.
+      - name: Validate compose file
+        run: docker compose config --quiet
+      - name: Check images are pinned (no "latest", no untagged images)
+        run: |
+          images=$(docker compose config --images)
+          echo "$images"
+          if echo "$images" | grep -Eq '(:latest$|^[^:]+$)'; then
+            echo "Unpinned image found"; exit 1
+          fi
+      - name: Build and start services, wait until healthy
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Show service status
+        if: always()
+        run: docker compose ps
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
