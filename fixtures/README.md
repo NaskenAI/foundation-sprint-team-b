@@ -12,8 +12,9 @@ real or de-identified patient data may be added: see the data rules in
 | `lab_001.registry.json` | Its dataset registry entry. Checked by `validate_dataset` in the tests. |
 | `lab_001.provenance.csv` | Sidecar. One line per fixture row: where each part came from. |
 | `lab_001.idmap.csv` | Sidecar. Which Synthea patient and encounter each `PATIENT_ID` and `ACC_NO` stands for. |
+| `lab_001.expected.csv` | Golden set. The 20 expected facts and the outcome each must end in (Milestone 3). Not an input. |
 
-The two sidecars are **not** inputs. A fixture input is named `lab_NNN.csv`.
+The two sidecars and the golden set are **not** inputs. A fixture input is named `lab_NNN.csv`.
 Anything that loads fixtures must open a fixture by that name and must not
 read every `*.csv` in this folder.
 
@@ -70,3 +71,17 @@ java -jar synthea-with-dependencies.jar -s 1001 -cs 1001 -r 20260101 -e 20260101
 
 Two runs of this command give the same rows, though Synthea may write them in
 a different order.
+
+### The golden set: `lab_001.expected.csv`
+
+One row per expected fact: its key, the outcome it must end in, and the
+evidence that outcome needs (decisions in `docs/reconcilable-unit.md`).
+`make eval` compares a run with it and prints a table of each fact.
+
+**It is a specification. Never change a row to make a test or `make eval`
+pass.** Change it only when the team agrees the expected outcome was wrong.
+
+`verified_by` is empty until someone checks the row by hand against
+`lab_001.csv` and the decision document, then writes their initials. The
+first version was drafted with AI assistance. Every row must be checked and
+initialled before Milestone 3 is done. `make eval` reports how many are.
