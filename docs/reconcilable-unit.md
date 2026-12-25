@@ -95,20 +95,21 @@ This affects only facts with repetition 2 or more. In fixture 1 that is one pair
 
 **Proposal:**
 
+As implemented in `src/foundation_sprint/reconcilable.py`:
+
 ```python
 @dataclass(frozen=True, slots=True)
 class ResultFact:
     source_system_id: str
-    accession: str
-    local_test_code: str
-    repetition: int                 # 1 or more
+    unit: ReconcilableUnit          # from ledger.py: accession, local_code, repetition
     record: SourceCoordinates       # where it came from: file and row, column = TEST_CODE
-    key_rule: str                   # normalisation rule applied to key parts, e.g. "trim@v1"
+    key_rule: str                   # normalisation rule applied to key parts: "trim@v1"
 
 
 @dataclass(frozen=True, slots=True)
 class KeyQuarantine:
-    reason: KeyQuarantineReason     # MISSING_ACCESSION, MISSING_TEST_CODE, ...
+    source_system_id: str
+    reason: KeyQuarantineReason     # MISSING_ACCESSION, MISSING_TEST_CODE
     coordinates: SourceCoordinates  # the exact cell that made the key incomplete
 
 
@@ -118,9 +119,21 @@ class ReconcilableUnits:
     quarantined: tuple[KeyQuarantine, ...]
 
 
-def reconcilable_units(records: Sequence[SourceRecord]) -> ReconcilableUnits:
+def reconcilable_units(
+    records: Sequence[SourceRecord], key_columns: KeyColumns
+) -> ReconcilableUnits:
     ...
 ```
+
+`KeyColumns` names the accession and test code columns, because those names belong to one source schema (`ACC_NO` and `TEST_CODE` in fixture 1).
+
+- Records must come from one file, with row numbers increasing. Anything else raises `ValueError`: a reordered file is read again, not sorted here (D4).
+- `ResultFact.unit` reuses `ReconcilableUnit` from the Source Fact Ledger (Milestone 2), so there is one definition of the unit, not two.
+
+**Open point for the session: the ledger's `ReconcilableUnit` differs from this document in two ways.**
+
+1. It has no `source_system_id`. Here it is kept on `ResultFact`, beside the unit. Decide whether it belongs inside `ReconcilableUnit`.
+2. Its docstring says accession and local code are "kept exactly as authored, even when blank". This document trims them (D6) and gives a blank key no unit at all (D7). Decide which is right, then change the other.
 
 - `record` is evidence of where the fact came from. It is **not** part of the fact's identity.
 - A missing key part is a data error, so it is returned, not raised (project convention).
