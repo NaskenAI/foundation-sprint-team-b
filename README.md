@@ -76,6 +76,17 @@ mypy src
 
 mypy is configured in `pyproject.toml` (`strict = true`, `warn_unreachable = true`).
 
+## Tests
+
+With the virtual environment from "Type checking" active:
+
+```powershell
+pytest
+```
+
+pytest is configured in `pyproject.toml`. Test data must be synthetic: see the
+data rules in `CLAUDE.md`.
+
 ## Contributing
 
 - Never push directly to `main`. Work on a branch and open a pull request.

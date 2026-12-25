@@ -20,6 +20,17 @@ jobs:
       - run: pip install -r requirements.txt
       - run: mypy src
 
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: pytest
+
   compose:
     name: compose
     runs-on: ubuntu-latest

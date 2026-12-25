@@ -10,3 +10,8 @@ dependencies = []
 strict = true
 warn_unreachable = true
 disallow_any_explicit = false
+
+[tool.pytest.ini_options]
+# The package lives under src/ and is not installed, so tell pytest where it is.
+pythonpath = ["src"]
+testpaths = ["tests"]
