@@ -2,4 +2,3 @@
 # dependencies yet (see pyproject.toml). Pin exact versions so every team
 # member and CI run the same tools.
 mypy==2.4.1
-pytest==9.2.0
