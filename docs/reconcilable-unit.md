@@ -1,0 +1,230 @@
+# The reconcilable unit
+
+**Status: DRAFT for the Milestone 3 session.** Every decision below is a proposal. It becomes a decision only when all four engineers agree to it in the session. Change the text in the session, then mark each decision `Agreed`.
+
+This document defines what one countable source fact is for lab data. It is the left-hand side of the reconciliation invariant (plan, section 7.4):
+
+```
+count(result_facts_in) == count(EMITTED)
+                        + count(QUARANTINED)
+                        + count(EXCLUDED)
+                        + count(LEDGER_ONLY)
+```
+
+If this definition is ambiguous, that equation cannot be computed, and every metric built on it is unreliable.
+
+Milestone 4 (identity), the fixture 1 golden set and every Milestone 6 implementation depend on this document. Do not change an `Agreed` decision without all four engineers agreeing again.
+
+## Summary
+
+| # | Question | Proposal | Status |
+|---|---|---|---|
+| D1 | What is a fact | `(source_system_id, accession, local_test_code, repetition)` | Proposed |
+| D2 | How many facts a row produces | At least one. Fixture 1 produces 20 | Proposed |
+| D3 | How repetition is assigned | File order within the key group, starting at 1 | Proposed |
+| D4 | Dependence on row order | Accepted and recorded. Raised with the founder before Milestone 4 | Proposed |
+| D5 | Function signature | Takes the whole file, returns facts and key quarantines | Proposed |
+| D6 | Raw or normalised key values | Normalised by `trim@v1`, rule recorded | Proposed |
+| D7 | Missing key part | Quarantined with a reason code. No fact identity is invented | Proposed |
+| D8 | Identical duplicate rows | Two facts | Proposed |
+| D9 | Outcome boundaries for fixture 1 edge cases | See D9 | Proposed |
+
+## D1. What a fact is
+
+A result fact is the tuple:
+
+```
+(source_system_id, accession, local_test_code, repetition)
+```
+
+| Part | Fixture 1 column | Notes |
+|---|---|---|
+| `source_system_id` | none: from `SourceRecord.source_system_id` | The system that produced the file, not the file name |
+| `accession` | `ACC_NO` | |
+| `local_test_code` | `TEST_CODE` | The local code, before any mapping |
+| `repetition` | none: derived, see D3 | |
+
+The other columns (`PATIENT_ID`, `TEST_NAME`, `RESULT_VAL`, `RESULT_UNIT`, `REF_RANGE`, `COLL_DATE`) describe a fact. They are not facts and are not counted. Each one still ends up in the ledger with a placement status.
+
+**Count facts, not rows.** A row that becomes several Observations counts as several facts.
+
+## D2. Facts per row
+
+Every row produces at least one fact. A row with no usable result still produces a fact, which then gets an outcome. Nothing disappears between reading and counting.
+
+- `Not done`, `Sample rejected` and the unmappable code `ZZ9907` are each one fact.
+- A value and unit in one field (`95.7 mg/dL`) is one fact. The field is split while parsing, and the fact count does not change.
+- Fixture 1 has no panel rows, so it produces exactly **20 facts**.
+
+## D3. Repetition
+
+Fixture 1 has no repetition column. Repetition is derived.
+
+**Proposal:**
+
+- Group the records by `(source_system_id, accession, local_test_code)`.
+- Within each group, number the records in file order (`SourceRecord.row`), **starting at 1**.
+- Most facts have repetition 1.
+
+The plan's fixture table already calls the repeat "repetition 2", so numbering starts at 1.
+
+In fixture 1, data rows 2 and 4 (`ACC-2025-114872`, `LAB0412`, values `3.4` and `1.6`) get repetitions 1 and 2.
+
+**Alternatives considered:**
+
+- *Order by collection time.* Rejected: `COLL_DATE` is date-only, and both repeat rows are `28/09/2025`.
+- *Start at 0.* Rejected: it contradicts the plan's wording, and "repetition 1 of 1" reads more naturally in reports.
+
+**Open point for the session:** the project rule says a key must never fall back to "a generated sequence". The proposal is that repetition is a natural part of the key (plan, section 7.4) whose value the source gives by order, not an invented id. Agree this in the session, or choose another way to tell repeats apart.
+
+## D4. Dependence on row order
+
+Under D3, if the same results arrive in a different order, the repeats are numbered differently. The fixture README notes that Synthea may write rows in a different order on two runs. Milestone 4 derives UUIDv5 ids from this key, so a change of order changes ids.
+
+**Proposal:**
+
+- Accept this for the source formats we know.
+- A reordered file counts as a different extraction, not the same file.
+- Record it as a known limitation, and raise it with the founder as part of decision 3 (deterministic identity) before Milestone 4 starts.
+
+This affects only facts with repetition 2 or more. In fixture 1 that is one pair of rows.
+
+## D5. Function signature
+
+`reconcilable_unit(record) -> ResultFact` cannot assign repetition, because repetition depends on other rows. It also cannot return several facts for one row.
+
+**Proposal:**
+
+```python
+@dataclass(frozen=True, slots=True)
+class ResultFact:
+    source_system_id: str
+    accession: str
+    local_test_code: str
+    repetition: int                 # 1 or more
+    record: SourceCoordinates       # where it came from: file and row, column = TEST_CODE
+    key_rule: str                   # normalisation rule applied to key parts, e.g. "trim@v1"
+
+
+@dataclass(frozen=True, slots=True)
+class KeyQuarantine:
+    reason: KeyQuarantineReason     # MISSING_ACCESSION, MISSING_TEST_CODE, ...
+    coordinates: SourceCoordinates  # the exact cell that made the key incomplete
+
+
+@dataclass(frozen=True, slots=True)
+class ReconcilableUnits:
+    facts: tuple[ResultFact, ...]
+    quarantined: tuple[KeyQuarantine, ...]
+
+
+def reconcilable_units(records: Sequence[SourceRecord]) -> ReconcilableUnits:
+    ...
+```
+
+- `record` is evidence of where the fact came from. It is **not** part of the fact's identity.
+- A missing key part is a data error, so it is returned, not raised (project convention).
+- `len(facts) + len(quarantined)` is the number of facts that went in. Every quarantined key counts as one fact with the outcome `QUARANTINED`.
+- Names are proposals. Agree them in the session.
+
+## D6. Raw or normalised key values
+
+**Proposal:** build the key from values normalised by `trim@v1` (leading and trailing whitespace removed), with no change of case. Record the rule in `ResultFact.key_rule`.
+
+- `" LAB0231"` and `LAB0231` are then the same code.
+- `lab0231` and `LAB0231` stay different. Case is not changed, because some systems treat it as meaningful.
+- The raw value is kept unchanged in the `SourceValue`, as always.
+- Because identity depends on the key, changing `key_rule` changes identity. Any change to it needs all four engineers to agree, and a new version number.
+
+## D7. Missing key part
+
+A key part is **missing** if it is empty or contains only whitespace after `trim@v1`.
+
+**Proposal:**
+
+- The row is still counted. It produces one `KeyQuarantine`, with reason `MISSING_ACCESSION` or `MISSING_TEST_CODE` and the exact cell's coordinates.
+- No fact identity is created for it. Do not substitute the row number, a hash of the row or a generated sequence (project rule).
+- Two rows with blank accessions never share a key, because neither gets one.
+- `source_system_id` cannot be missing, because `SourceRecord` already rejects it.
+
+Fixture 1 has no missing key parts. The test builds its own records for this case.
+
+## D8. Identical duplicate rows
+
+**Proposal:** two identical rows are **two facts**, with repetitions 1 and 2. Duplicates are never removed silently. If the project later decides to remove them, that becomes a named `EXCLUDED` rule, so the removal is visible and counted.
+
+## D9. Outcome boundaries for the fixture 1 edge cases
+
+This is not the golden set. The golden set is written separately, by hand, before any code. This section only agrees which outcome each kind of case belongs to, because that affects the counts.
+
+| Case | Fixture 1 | Proposed outcome | Reason |
+|---|---|---|---|
+| Absent with reason | `Not done`, `Sample rejected` | `EMITTED` | An Observation with `dataAbsentReason` and no `value[x]` (project rule). The test was ordered; only the result is absent |
+| Code that cannot be mapped | `ZZ9907` | `QUARANTINED`, reason `UNMAPPED_CODE` | It needs someone to act. `LEDGER_ONLY` is for data that has no place in the target, not data that could not be mapped |
+| Comparator | `<0.01`, `>1000` | `EMITTED` | Comparator kept |
+| Value and unit in one field | `95.7 mg/dL`, `1.2 mg/dL` | `EMITTED` | Split while parsing, still one fact |
+| Missing key part | none | `QUARANTINED`, reason per D7 | |
+
+## Fixture 1: the 20 facts
+
+`S` stands for fixture 1's `source_system_id`. Row numbers count data rows from 1, not counting the header (as `SourceCoordinates` does).
+
+| Row | accession | local_test_code | repetition |
+|---|---|---|---|
+| 1 | ACC-2025-114872 | LAB0231 | 1 |
+| 2 | ACC-2025-114872 | LAB0412 | 1 |
+| 3 | ACC-2025-114872 | LAB0518 | 1 |
+| 4 | ACC-2025-114872 | LAB0412 | **2** |
+| 5 | ACC-2025-114873 | LAB0231 | 1 |
+| 6 | ACC-2025-114873 | LAB0412 | 1 |
+| 7 | ACC-2025-114873 | LAB0518 | 1 |
+| 8 | ACC-2025-114873 | LAB0788 | 1 |
+| 9 | ACC-2025-114874 | LAB0231 | 1 |
+| 10 | ACC-2025-114874 | LAB0412 | 1 |
+| 11 | ACC-2025-114874 | LAB0518 | 1 |
+| 12 | ACC-2025-114874 | LAB0655 | 1 |
+| 13 | ACC-2025-114875 | LAB0231 | 1 |
+| 14 | ACC-2025-114875 | LAB0412 | 1 |
+| 15 | ACC-2025-114875 | LAB0518 | 1 |
+| 16 | ACC-2025-114875 | ZZ9907 | 1 |
+| 17 | ACC-2024-114876 | LAB0231 | 1 |
+| 18 | ACC-2024-114876 | LAB0412 | 1 |
+| 19 | ACC-2024-114876 | LAB0518 | 1 |
+| 20 | ACC-2025-114877 | LAB0231 | 1 |
+
+20 facts, no key quarantines.
+
+## The test
+
+One test module, agreed by all four engineers. It must check:
+
+1. Fixture 1 gives 20 facts and no key quarantines, matching the table above.
+2. Rows 2 and 4 get repetitions 1 and 2. Every other fact gets repetition 1.
+3. Running it twice on the same records gives identical output.
+4. A blank accession gives one `KeyQuarantine` with `MISSING_ACCESSION` and the cell's coordinates, and no fact.
+5. Two rows with blank accessions and the same code give two quarantines, not one fact with repetition 2.
+6. Whitespace around a key value does not change the key (`trim@v1`), and case does.
+7. Two identical rows give two facts, with repetitions 1 and 2.
+8. Every fact points back to its source row.
+9. `len(facts) + len(quarantined)` equals the number of facts that went in.
+
+## Not decided here
+
+Write these down if they come up, and move on. None of them changes what a fact is.
+
+| Topic | Where it belongs |
+|---|---|
+| Ambiguous `DD/MM/YYYY` dates (`02/10/2025`) | Parsing, Milestone 6 |
+| Free-text reference ranges (`Normal`, `<150`, blank) | Parsing, Milestone 6 |
+| Units, including a unit inside the value field | Parsing, Milestone 6. Never converted |
+| Panel rows that become several facts | When a fixture contains one. The signature (D5) already allows it |
+| Exact UUIDv5 derivation | Milestone 4 |
+
+## Sign-off
+
+| Engineer | Agreed |
+|---|---|
+| Manya | |
+| Medhini | |
+| Likhitha | |
+| Siddartha | |
