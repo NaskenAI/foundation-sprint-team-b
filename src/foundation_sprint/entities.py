@@ -61,7 +61,8 @@ class ParseStatus(enum.Enum):
     FAILED = "FAILED"
     """The rule did not recognise the value. ``normalized`` is ``None``.
 
-    The rule stopped rather than guessed. The value goes on to quarantine.
+    The rule stopped rather than guessed. ``raw`` is still kept, and what
+    happens next is decided by the mapping rules, not here.
     """
 
 
@@ -113,6 +114,8 @@ class SourceValue:
             )
         if self.parse_status is ParseStatus.EMPTY and self.raw.strip() != "":
             raise ValueError("SourceValue: EMPTY requires a blank raw value")
+        if self.raw.strip() == "" and self.parse_status is not ParseStatus.EMPTY:
+            raise ValueError("SourceValue: a blank raw value must be EMPTY")
 
 
 @dataclass(frozen=True, slots=True)
