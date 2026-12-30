@@ -81,16 +81,20 @@ class ResultFact:
     the fact's identity: two runs over the same file give the same ``key``.
     """
 
-    source_system_id: str
     unit: ReconcilableUnit
     record: SourceCoordinates
     key_rule: str
 
     @property
+    def source_system_id(self) -> str:
+        """The system that produced the fact. Part of the unit (D5)."""
+        return self.unit.source_system_id
+
+    @property
     def key(self) -> FactKey:
         """The fact's identity: system, accession, local code, repetition."""
         return (
-            self.source_system_id,
+            self.unit.source_system_id,
             self.unit.accession,
             self.unit.local_code,
             self.unit.repetition,
@@ -252,8 +256,7 @@ def reconcilable_units(
         seen[group] = repetition
         facts.append(
             ResultFact(
-                source_system_id=r.source_system_id,
-                unit=ReconcilableUnit(accession, test_code, repetition),
+                unit=ReconcilableUnit(r.source_system_id, accession, test_code, repetition),
                 record=SourceCoordinates(r.file, r.row, key_columns.local_test_code),
                 key_rule=KEY_RULE,
             )

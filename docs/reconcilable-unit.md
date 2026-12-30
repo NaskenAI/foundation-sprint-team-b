@@ -23,7 +23,7 @@ Milestone 4 (identity), the fixture 1 golden set and every Milestone 6 implement
 | D2 | How many facts a row produces | At least one. Fixture 1 produces 20 | Proposed |
 | D3 | How repetition is assigned | File order within the key group, starting at 1, for genuine repeats only (Option B) | Proposed, revised |
 | D4 | Dependence on row order | Option (a): accepted and recorded as a known limitation. Raised with the founder before Milestone 4 | Proposed |
-| D5 | Function signature | Takes the whole file, returns facts and key quarantines. `source_system_id` is part of the reconcilable key | Proposed. Ledger change not yet made |
+| D5 | Function signature | Takes the whole file, returns facts and key quarantines. `source_system_id` is part of the reconcilable key | Proposed. Ledger change in its own commit, for review by Medhini and Siddartha |
 | D6 | Raw or normalised key values | Normalised by `trim@v1`, rule recorded | Proposed |
 | D7 | Missing key part | Quarantined with a reason code. No fact identity is invented | Proposed |
 | D8 | Identical duplicate rows | Every copy quarantined as `DUPLICATE_ROW`. An accession naming more than one patient quarantines every row of it as `ACCESSION_PATIENT_CONFLICT` (Option B) | Proposed, revised |
@@ -169,7 +169,15 @@ def reconcilable_units(
 - Records must come from one file, with row numbers increasing. Anything else raises `ValueError`: a reordered file is read again, not sorted here (D4).
 - `ResultFact.unit` reuses `ReconcilableUnit` from the Source Fact Ledger (Milestone 2), so there is one definition of the unit, not two.
 
-**Ledger changes: proposed, not made.** The ledger's `ReconcilableUnit` (Milestone 2) differs from this document in two ways. The team agreed to discuss them together before integration, so `ledger.py` is unchanged on this branch.
+**Ledger changes: made in their own commit, for review.** The ledger's `ReconcilableUnit` (Milestone 2) differed from this document in two ways. The change is a separate commit on this branch, so Medhini and Siddartha can review it on its own. It is still proposed until sign-off.
+
+What the commit does:
+
+- `ReconcilableUnit` has four parts: `source_system_id`, `accession`, `local_code`, `repetition`. Every text part must be non-blank and already `trim@v1`, otherwise it raises (a programming error).
+- `LedgerEntry` gets `source_system_id`, and `reconcilable_unit` may be `None`. `None` is allowed only for `QUARANTINED`. The entry still keeps its system, its exact coordinates (`value.coordinates`), its raw value and its reason code (Likhitha's point on D5 to D7). If a unit is present, its system must match the entry's.
+- `ResultFact.source_system_id` now comes from the unit, so it is stored once.
+
+Before the commit, the two differences were:
 
 1. **`source_system_id`.** Proposal (Medhini, Manya): it belongs in the ledger's reconcilable key. `FactKey` and the invariant already include it, so reconciliation is correct today. What changes is `ReconcilableUnit` in `ledger.py`, which then gets a fourth field. Medhini and Siddartha review that change.
 2. **Blank keys.** Its docstring says accession and local code are "kept exactly as authored, even when blank". This document trims them (D6) and gives a blank key no unit at all (D7). Proposal: follow this document. A ledger entry for a key-quarantined fact then needs a shape without a unit, holding its source row and reason. Decide that shape together.
