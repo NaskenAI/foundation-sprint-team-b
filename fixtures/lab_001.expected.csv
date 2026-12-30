@@ -1,0 +1,21 @@
+row,source_system_id,accession,local_test_code,repetition,outcome,resource_type,fhir_path,reason_code,reason_rule,case,verified_by
+1,DEMO_LIS,ACC-2025-114872,LAB0231,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+2,DEMO_LIS,ACC-2025-114872,LAB0412,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+3,DEMO_LIS,ACC-2025-114872,LAB0518,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+4,DEMO_LIS,ACC-2025-114872,LAB0412,2,EMITTED,Observation,Observation.valueQuantity,,,repeat measurement,MS/SD
+5,DEMO_LIS,ACC-2025-114873,LAB0231,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+6,DEMO_LIS,ACC-2025-114873,LAB0412,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+7,DEMO_LIS,ACC-2025-114873,LAB0518,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+8,DEMO_LIS,ACC-2025-114873,LAB0788,1,EMITTED,Observation,Observation.valueQuantity,,,comparator <0.01,MS/SD
+9,DEMO_LIS,ACC-2025-114874,LAB0231,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+10,DEMO_LIS,ACC-2025-114874,LAB0412,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+11,DEMO_LIS,ACC-2025-114874,LAB0518,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+12,DEMO_LIS,ACC-2025-114874,LAB0655,1,EMITTED,Observation,Observation.valueQuantity,,,comparator >1000,MS/SD
+13,DEMO_LIS,ACC-2025-114875,LAB0231,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+14,DEMO_LIS,ACC-2025-114875,LAB0412,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+15,DEMO_LIS,ACC-2025-114875,LAB0518,1,EMITTED,Observation,Observation.valueQuantity,,,plain numeric,MS/SD
+16,DEMO_LIS,ACC-2025-114875,ZZ9907,1,QUARANTINED,,,UNMAPPED_CODE,,unmappable local code,MS/SD
+17,DEMO_LIS,ACC-2024-114876,LAB0231,1,EMITTED,Observation,Observation.valueQuantity,,,value and unit in one field,MS/SD
+18,DEMO_LIS,ACC-2024-114876,LAB0412,1,EMITTED,Observation,Observation.valueQuantity,,,value and unit in one field,MS/SD
+19,DEMO_LIS,ACC-2024-114876,LAB0518,1,EMITTED,Observation,Observation.dataAbsentReason,,,absent with reason: Sample rejected,MS/SD
+20,DEMO_LIS,ACC-2025-114877,LAB0231,1,EMITTED,Observation,Observation.dataAbsentReason,,,absent with reason: Not done,MS/SD

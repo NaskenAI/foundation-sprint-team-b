@@ -17,7 +17,8 @@ source data is not an error here: it is a valid entry whose status is
 ``QUARANTINED``.
 
 This module holds no FHIR logic. ``resource_ref`` and ``fhir_path`` are text
-supplied by projection. It never creates an id: ``fact_id`` is always given.
+supplied by projection. It never creates an id: ``fact_id`` is given for every
+fact with a reconcilable unit, and is ``None`` for a fact with no valid key.
 """
 
 import enum
@@ -64,19 +65,40 @@ class MissingReasonError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ReconcilableUnit:
-    """What counts as one fact: accession, local code and repetition.
+    """What counts as one fact: system, accession, local code and repetition.
 
-    ``accession`` and ``local_code`` are kept exactly as authored, even when
-    blank, so that a fact with a missing key can still be recorded as
-    ``QUARANTINED``. ``LedgerEntry`` refuses a blank key in any other state.
+    Decisions D5 to D7 in ``docs/reconcilable-unit.md``:
+
+    * ``source_system_id`` is part of the key, so two systems that reuse an
+      accession never share a fact.
+    * The text parts are the ``trim@v1`` values. The raw text stays in the
+      ``SourceValue``.
+    * A unit always has every part. A fact with no valid key (a missing key
+      part, a missing patient, a patient conflict or a duplicate row) gets no
+      unit at all: its ``LedgerEntry`` has ``reconcilable_unit=None`` and
+      ``fact_id=None``, and is ``QUARANTINED``. Nothing stands in for the
+      missing key.
+
     ``repetition`` counts from 1.
     """
 
+    source_system_id: str
     accession: str
     local_code: str
     repetition: int
 
     def __post_init__(self) -> None:
+        for name in ("source_system_id", "accession", "local_code"):
+            part: object = getattr(self, name)
+            if not isinstance(part, str) or part.strip() == "":
+                raise ValueError(
+                    f"ReconcilableUnit.{name} must not be blank: a fact with a "
+                    "missing key part gets no unit (D7)"
+                )
+            if part != part.strip():
+                raise ValueError(
+                    f"ReconcilableUnit.{name} must be the trim@v1 value, got {part!r}"
+                )
         # Checked at run time too: entries built from a file bypass mypy.
         # ``True`` is an int in Python, so compare the exact type.
         repetition: object = self.repetition
@@ -143,25 +165,57 @@ class Placement:
 class LedgerEntry:
     """One source fact and where it ended.
 
+    ``source_system_id`` and ``value.coordinates`` are kept for every fact,
+    including one with no reconcilable unit, so a quarantined fact can always
+    be traced back to its system, file, row and column.
+
+    A fact has no unit when it has no valid key: a missing key part
+    (``MISSING_ACCESSION``, ``MISSING_TEST_CODE``), a missing patient
+    (``MISSING_PATIENT_ID``), a patient conflict
+    (``ACCESSION_PATIENT_CONFLICT``) or a duplicate row (``DUPLICATE_ROW``).
+    Such a fact is ``QUARANTINED`` and has no ``fact_id`` either: D7 creates no
+    identity for it. It is identified by ``source_system_id`` and
+    ``value.coordinates``, which say where it came from, not what it is.
+
     ``value`` is the source cell itself, so the raw text, the normalised
     value, the rule that produced it and the exact coordinates always travel
     together and cannot drift apart.
     """
 
-    fact_id: str
+    fact_id: str | None
+    source_system_id: str
     value: SourceValue
-    reconcilable_unit: ReconcilableUnit
+    reconcilable_unit: ReconcilableUnit | None
     placement: Placement
 
     def __post_init__(self) -> None:
-        if _is_blank(self.fact_id):
-            raise ValueError("LedgerEntry.fact_id must not be empty or whitespace")
-        unit = self.reconcilable_unit
-        key_is_blank = _is_blank(unit.accession) or _is_blank(unit.local_code)
-        if key_is_blank and self.placement.status is not PlacementStatus.QUARANTINED:
+        if _is_blank(self.source_system_id):
             raise ValueError(
-                "LedgerEntry: a fact with a blank accession or local code must be "
-                f"QUARANTINED, not {self.placement.status.value}"
+                "LedgerEntry.source_system_id must not be empty or whitespace"
+            )
+        unit = self.reconcilable_unit
+        if unit is None:
+            if self.fact_id is not None:
+                raise ValueError(
+                    "LedgerEntry: a fact with no valid key has no fact_id (D7). "
+                    "It is identified by source_system_id and its coordinates"
+                )
+            if self.placement.status is not PlacementStatus.QUARANTINED:
+                raise ValueError(
+                    "LedgerEntry: a fact with no valid key (missing key part, "
+                    "missing patient, patient conflict or duplicate row) must be "
+                    f"QUARANTINED, not {self.placement.status.value}"
+                )
+            return
+        if _is_blank(self.fact_id):
+            raise ValueError(
+                "LedgerEntry.fact_id must not be empty or whitespace when the "
+                "fact has a reconcilable unit"
+            )
+        if unit.source_system_id != self.source_system_id:
+            raise ValueError(
+                f"LedgerEntry: source_system_id {self.source_system_id!r} does not "
+                f"match the unit's {unit.source_system_id!r}"
             )
 
     @property

@@ -24,6 +24,7 @@ from foundation_sprint.ledger import (
 )
 
 FILE = "fixture_1/lab_results.csv"
+SYSTEM = "LIS_EXAMPLE"
 
 NOT_EMITTED = [
     PlacementStatus.LEDGER_ONLY,
@@ -52,7 +53,10 @@ def make_value(
 
 def make_unit(repetition: int = 1) -> ReconcilableUnit:
     return ReconcilableUnit(
-        accession="ACC-2026-114872", local_code="LAB0231", repetition=repetition
+        source_system_id=SYSTEM,
+        accession="ACC-2026-114872",
+        local_code="LAB0231",
+        repetition=repetition,
     )
 
 
@@ -76,6 +80,7 @@ def not_emitted(status: PlacementStatus) -> Placement:
 def make_entry(placement: Placement) -> LedgerEntry:
     return LedgerEntry(
         fact_id="fct_example_0001",
+        source_system_id=SYSTEM,
         value=make_value(),
         reconcilable_unit=make_unit(),
         placement=placement,
@@ -130,6 +135,7 @@ def test_ledger_only_entry_keeps_the_fact_and_says_why_it_has_no_home() -> None:
     )
     entry = LedgerEntry(
         fact_id="fct_example_0002",
+        source_system_id=SYSTEM,
         value=value,
         reconcilable_unit=make_unit(),
         placement=Placement(
@@ -255,12 +261,45 @@ def test_excluded_placement_must_name_the_rule_that_excluded_it(
 # --- The reconcilable unit ----------------------------------------------------
 
 
-def test_reconcilable_unit_keeps_its_parts_exactly_as_authored() -> None:
-    unit = ReconcilableUnit(accession=" ACC-1 ", local_code="lab0231", repetition=2)
+def test_reconcilable_unit_holds_the_four_key_parts() -> None:
+    unit = ReconcilableUnit(
+        source_system_id=SYSTEM, accession="ACC-1", local_code="lab0231", repetition=2
+    )
 
-    assert unit.accession == " ACC-1 "
-    assert unit.local_code == "lab0231"
-    assert unit.repetition == 2
+    assert (unit.source_system_id, unit.accession, unit.local_code, unit.repetition) == (
+        SYSTEM,
+        "ACC-1",
+        "lab0231",
+        2,
+    )
+
+
+def test_same_accession_from_two_systems_is_two_units() -> None:
+    other = dataclasses.replace(make_unit(), source_system_id="OTHER_LIS")
+    assert other != make_unit()
+
+
+def unit_with(part: str, text: str) -> ReconcilableUnit:
+    parts = {"source_system_id": SYSTEM, "accession": "ACC-1", "local_code": "LAB0231"}
+    parts[part] = text
+    return ReconcilableUnit(
+        parts["source_system_id"], parts["accession"], parts["local_code"], 1
+    )
+
+
+@pytest.mark.parametrize("part", ["source_system_id", "accession", "local_code"])
+@pytest.mark.parametrize("blank", ["", "   ", "\t"])
+def test_reconcilable_unit_refuses_a_blank_part(part: str, blank: str) -> None:
+    """D7: a missing key part gets no unit, so a unit is never half empty."""
+    with pytest.raises(ValueError, match="must not be blank"):
+        unit_with(part, blank)
+
+
+@pytest.mark.parametrize("part", ["source_system_id", "accession", "local_code"])
+def test_reconcilable_unit_holds_trimmed_values_only(part: str) -> None:
+    """D6: key parts are the trim@v1 values. The raw text is in SourceValue."""
+    with pytest.raises(ValueError, match="trim@v1"):
+        unit_with(part, " X ")
 
 
 def test_repetitions_of_the_same_accession_and_code_are_different_units() -> None:
@@ -287,21 +326,41 @@ def test_repetition_must_be_a_whole_number(repetition: Any) -> None:
         make_unit(repetition=repetition)
 
 
-def test_fact_with_a_blank_accession_can_still_be_recorded_as_quarantined() -> None:
-    """A missing natural key is data, not a crash: the fact is quarantined."""
+@pytest.mark.parametrize(
+    "reason_code",
+    [
+        "MISSING_ACCESSION",
+        "MISSING_TEST_CODE",
+        "MISSING_PATIENT_ID",
+        "ACCESSION_PATIENT_CONFLICT",
+        "DUPLICATE_ROW",
+    ],
+)
+def test_fact_with_no_unit_is_recorded_as_quarantined(reason_code: str) -> None:
+    """A fact with no valid key is data, not a crash. It keeps its system,
+    its exact source coordinates and its reason, with no unit and no fact id
+    invented (D7)."""
+    cell = SourceValue(
+        raw="  ",
+        normalized=None,
+        normalization_rule="trim@v1",
+        parse_status=ParseStatus.EMPTY,
+        coordinates=SourceCoordinates(file=FILE, row=7, column="ACC_NO"),
+    )
     entry = LedgerEntry(
-        fact_id="fct_example_0003",
-        value=make_value(),
-        reconcilable_unit=ReconcilableUnit(
-            accession="", local_code="LAB0231", repetition=1
-        ),
-        placement=Placement(
-            status=PlacementStatus.QUARANTINED, reason_code="MISSING_ACCESSION"
-        ),
+        fact_id=None,
+        source_system_id=SYSTEM,
+        value=cell,
+        reconcilable_unit=None,
+        placement=Placement(status=PlacementStatus.QUARANTINED, reason_code=reason_code),
     )
 
-    assert entry.reconcilable_unit.accession == ""
-    assert entry.placement.status is PlacementStatus.QUARANTINED
+    assert entry.reconcilable_unit is None
+    assert entry.fact_id is None
+    assert entry.source_system_id == SYSTEM
+    assert entry.source_coordinates == SourceCoordinates(FILE, 7, "ACC_NO")
+    assert entry.raw_value == "  "
+    assert entry.placement.reason_code == reason_code
 
 
 @pytest.mark.parametrize(
@@ -312,48 +371,59 @@ def test_fact_with_a_blank_accession_can_still_be_recorded_as_quarantined() -> N
         PlacementStatus.EXCLUDED,
     ],
 )
-@pytest.mark.parametrize(
-    ("accession", "local_code"),
-    [
-        pytest.param("", "LAB0231", id="empty-accession"),
-        pytest.param("   ", "LAB0231", id="spaces-only-accession"),
-        pytest.param("ACC-2026-114872", "", id="empty-local-code"),
-        pytest.param("ACC-2026-114872", "\t", id="tab-only-local-code"),
-    ],
-)
-def test_fact_with_a_blank_natural_key_must_be_quarantined(
-    status: PlacementStatus, accession: str, local_code: str
-) -> None:
+def test_fact_with_no_unit_must_be_quarantined(status: PlacementStatus) -> None:
     """A missing natural key is quarantined. It never ends in another state."""
-    placement = (
-        emitted() if status is PlacementStatus.EMITTED else not_emitted(status)
-    )
+    placement = emitted() if status is PlacementStatus.EMITTED else not_emitted(status)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="must be QUARANTINED"):
         LedgerEntry(
-            fact_id="fct_example_0005",
+            fact_id=None,
+            source_system_id=SYSTEM,
             value=make_value(),
-            reconcilable_unit=ReconcilableUnit(
-                accession=accession, local_code=local_code, repetition=1
-            ),
+            reconcilable_unit=None,
             placement=placement,
         )
 
 
-def test_fact_with_a_blank_local_code_can_be_recorded_as_quarantined() -> None:
-    entry = LedgerEntry(
-        fact_id="fct_example_0006",
-        value=make_value(),
-        reconcilable_unit=ReconcilableUnit(
-            accession="ACC-2026-114872", local_code="", repetition=1
-        ),
-        placement=Placement(
-            status=PlacementStatus.QUARANTINED, reason_code="MISSING_LOCAL_CODE"
-        ),
-    )
+@pytest.mark.parametrize("blank", BLANK_TEXT)
+def test_entry_must_name_its_source_system(blank: Any) -> None:
+    with pytest.raises(ValueError, match="source_system_id"):
+        LedgerEntry(
+            fact_id=None,
+            source_system_id=blank,
+            value=make_value(),
+            reconcilable_unit=None,
+            placement=not_emitted(PlacementStatus.QUARANTINED),
+        )
 
-    assert entry.reconcilable_unit.local_code == ""
-    assert entry.placement.status is PlacementStatus.QUARANTINED
+
+def test_fact_with_no_unit_must_not_be_given_a_fact_id() -> None:
+    """D7: no identity is created for a fact with no valid key. A made-up id
+    would be one. The fact is found by its system and coordinates instead."""
+    with pytest.raises(ValueError, match="has no fact_id"):
+        LedgerEntry(
+            fact_id="fct_example_0009",
+            source_system_id=SYSTEM,
+            value=make_value(),
+            reconcilable_unit=None,
+            placement=not_emitted(PlacementStatus.QUARANTINED),
+        )
+
+
+def test_fact_with_a_unit_must_be_given_a_fact_id() -> None:
+    with pytest.raises(ValueError, match="fact_id must not be empty"):
+        dataclasses.replace(make_entry(emitted()), fact_id=None)
+
+
+def test_entry_system_must_match_its_unit() -> None:
+    with pytest.raises(ValueError, match="does not match"):
+        LedgerEntry(
+            fact_id="fct_example_0008",
+            source_system_id="OTHER_LIS",
+            value=make_value(),
+            reconcilable_unit=make_unit(),
+            placement=emitted(),
+        )
 
 
 # --- The ledger entry ---------------------------------------------------------
@@ -385,6 +455,7 @@ def test_entry_for_a_value_that_failed_to_parse_keeps_the_raw_text() -> None:
     )
     entry = LedgerEntry(
         fact_id="fct_example_0004",
+        source_system_id=SYSTEM,
         value=value,
         reconcilable_unit=make_unit(),
         placement=Placement(
@@ -398,7 +469,7 @@ def test_entry_for_a_value_that_failed_to_parse_keeps_the_raw_text() -> None:
 
 @pytest.mark.parametrize("fact_id", ["", "   "])
 def test_entry_must_be_given_a_fact_id(fact_id: str) -> None:
-    """The ledger never invents an id. One must be supplied."""
+    """The ledger never invents an id. A fact with a unit must be given one."""
     with pytest.raises(ValueError):
         dataclasses.replace(make_entry(emitted()), fact_id=fact_id)
 
