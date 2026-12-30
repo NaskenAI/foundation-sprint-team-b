@@ -174,7 +174,7 @@ def test_one_repeat_measurement(rows: list[dict[str, str]]) -> None:
     assert first["RESULT_VAL"] != second["RESULT_VAL"]
 
 
-def test_twelve_plain_numeric_rows_across_two_or_three_local_codes(
+def test_twelve_plain_numeric_rows_across_three_local_codes(
     rows: list[dict[str, str]],
 ) -> None:
     """Numeric rows, leaving out the unmappable row and the repeat."""
@@ -189,7 +189,7 @@ def test_twelve_plain_numeric_rows_across_two_or_three_local_codes(
     plain = [row for row in numeric if row is not repeat_rows[-1]]
 
     assert len(plain) == 12
-    assert len({row["TEST_CODE"] for row in plain}) in (2, 3)
+    assert {row["TEST_CODE"] for row in plain} == {"LAB0231", "LAB0412", "LAB0518"}
     assert all(row["RESULT_UNIT"] != "" for row in plain)
 
 
