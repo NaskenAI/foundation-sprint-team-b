@@ -5,7 +5,8 @@ For lab data a result fact is the tuple::
     (source_system_id, accession, local_test_code, repetition)
 
 The decisions behind every rule here are in ``docs/reconcilable-unit.md``.
-While that document is a draft, so is this module: change both together.
+The decisions are agreed: change this module only together with that
+document, and only with all four engineers agreeing.
 
 Summary of the rules:
 

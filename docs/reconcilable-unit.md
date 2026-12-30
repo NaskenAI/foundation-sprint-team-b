@@ -1,6 +1,6 @@
 # The reconcilable unit
 
-**Status: DRAFT for the Milestone 3 session.** Every decision below is a proposal. It becomes a decision only when all four engineers agree to it in the session. Change the text in the session, then mark each decision `Agreed`.
+**Status: Agreed, 30 December 2026.** D1 to D3 and D5 to D9 are agreed by all four engineers. D4 is agreed by the team and waits for the founder's answer on decision 3 (deterministic identity). Milestone 4 does not start until that answer is recorded here.
 
 This document defines what one countable source fact is for lab data. It is the left-hand side of the reconciliation invariant (plan, section 7.4):
 
@@ -17,27 +17,28 @@ Milestone 4 (identity), the fixture 1 golden set and every Milestone 6 implement
 
 ## Summary
 
-| # | Question | Proposal | Status |
+| # | Question | Decision | Status |
 |---|---|---|---|
-| D1 | What is a fact | `(source_system_id, accession, local_test_code, repetition)` | Proposed |
-| D2 | How many facts a row produces | At least one. Fixture 1 produces 20 | Proposed |
-| D3 | How repetition is assigned | File order within the key group, starting at 1, for genuine repeats only (Option B) | Proposed, revised |
-| D4 | Dependence on row order | Option (a): accepted and recorded as a known limitation. Raised with the founder before Milestone 4 | Proposed |
-| D5 | Function signature | Takes the whole file, returns facts and key quarantines. `source_system_id` is part of the reconcilable key | Proposed. Ledger change in its own commit, for review by Medhini and Siddartha |
-| D6 | Raw or normalised key values | Normalised by `trim@v1`, rule recorded | Proposed |
-| D7 | Missing key part | Quarantined with a reason code. No fact identity is invented | Proposed |
-| D8 | Identical duplicate rows | Every copy quarantined as `DUPLICATE_ROW`. An accession naming more than one patient quarantines every row of it as `ACCESSION_PATIENT_CONFLICT` (Option B) | Proposed, revised |
-| D9 | Outcome boundaries for fixture 1 edge cases | See D9 | Proposed |
+| D1 | What is a fact | `(source_system_id, accession, local_test_code, repetition)` | Agreed |
+| D2 | How many facts a row produces | At least one. Fixture 1 produces 20 | Agreed |
+| D3 | How repetition is assigned | File order within the key group, starting at 1, for genuine repeats only (Option B) | Agreed |
+| D4 | Dependence on row order | Option (a): accepted and recorded as a known limitation. Raised with the founder before Milestone 4 | Agreed by the team. Awaiting the founder |
+| D5 | Function signature | Takes the whole file, returns facts and key quarantines. `source_system_id` is part of the reconcilable key | Agreed |
+| D6 | Raw or normalised key values | Normalised by `trim@v1`, rule recorded | Agreed |
+| D7 | Missing key part | Quarantined with a reason code. No fact identity is invented | Agreed |
+| D8 | Identical duplicate rows | Every copy quarantined as `DUPLICATE_ROW`. An accession naming more than one patient quarantines every row of it as `ACCESSION_PATIENT_CONFLICT` (Option B) | Agreed |
+| D9 | Outcome boundaries for fixture 1 edge cases | See D9 | Agreed |
 
-### Where agreement stands
+### How agreement was reached
 
 | Engineer | Position |
 |---|---|
 | Medhini | Agrees with D3 and D8 (Option B), D5 (`source_system_id` in the key, `trim@v1`, no artificial key for a missing part), and D4 option (a). Agrees with D1, D2, D6, D7 and D9 if the definitions and tests are consistent |
 | Likhitha, Siddartha | Agree with the approach. Ask that the invariant fix and regression tests are prepared apart from the shared branch, that D3/D8 is checked against CLAUDE.md, and that the D5 to D7 ledger changes are discussed together before integration |
 | Manya | Proposed Option B and D4 option (a) |
+| All four | Agreed D1 to D9 as revised here, including Likhitha's blank patient rule and Medhini's corrected-resend note under D4 |
 
-Nothing here is `Agreed` until all four sign below.
+Do not change an `Agreed` decision without all four engineers agreeing again.
 
 ## D1. What a fact is
 
@@ -70,7 +71,7 @@ Every row produces at least one fact. A row with no usable result still produces
 
 Fixture 1 has no repetition column. Repetition is derived.
 
-**Proposal (Option B):**
+**Decision (Option B):**
 
 - First remove from numbering every record that is quarantined (D7, D8). Those get no identity and use up no number.
 - Group the remaining records by `(source_system_id, accession, local_test_code)`.
@@ -96,7 +97,7 @@ In fixture 1, data rows 2 and 4 (`ACC-2025-114872`, `LAB0412`, values `3.4` and 
 
 Under D3, if the same results arrive in a different order, the repeats are numbered differently. The fixture README notes that Synthea may write rows in a different order on two runs. Milestone 4 derives UUIDv5 ids from this key, so a change of order changes ids.
 
-**Proposal (option a, recommended to the founder):**
+**Decision (option a, awaiting the founder):**
 
 - Accept this for the source formats we know.
 - A reordered file counts as a different extraction, not the same file. It may give genuine repeats different identities.
@@ -117,13 +118,13 @@ In Milestone 4 the id that `1.6` had (repetition 1) now belongs to `3.4`, and `1
 
 - No other numbering rule removes this. If quarantined copies did use up numbers, `1.6` would be repetition 3 in the first send and 2 in the resend, so its id would still change. Any numbering based on order shifts when rows are added or removed earlier in the group.
 - It affects only groups with more than one row. Nothing is lost or double-counted, and the invariant still holds.
-- To discuss in the session, and included in the founder question. Possible later mitigations, none proposed yet: a source result sequence number where one exists, or a review item when a group's repetitions change between extractions.
+- Included in the founder question, with D4. Possible later mitigations, none proposed yet: a source result sequence number where one exists, or a review item when a group's repetitions change between extractions.
 
 ## D5. Function signature
 
 `reconcilable_unit(record) -> ResultFact` cannot assign repetition, because repetition depends on other rows. It also cannot return several facts for one row.
 
-**Proposal:**
+**Decision:**
 
 As implemented in `src/foundation_sprint/reconcilable.py`:
 
@@ -169,7 +170,7 @@ def reconcilable_units(
 - Records must come from one file, with row numbers increasing. Anything else raises `ValueError`: a reordered file is read again, not sorted here (D4).
 - `ResultFact.unit` reuses `ReconcilableUnit` from the Source Fact Ledger (Milestone 2), so there is one definition of the unit, not two.
 
-**Ledger changes: made in their own commit, for review.** The ledger's `ReconcilableUnit` (Milestone 2) differed from this document in two ways. The change is a separate commit on this branch, so Medhini and Siddartha can review it on its own. It is still proposed until sign-off.
+**Ledger changes: made in their own commit, for review.** The ledger's `ReconcilableUnit` (Milestone 2) differed from this document in two ways. The change is a separate commit on this branch, so Medhini and Siddartha can review it on its own. Agreed with D5 to D7.
 
 What the commit does:
 
@@ -179,18 +180,18 @@ What the commit does:
 
 Before the commit, the two differences were:
 
-1. **`source_system_id`.** Proposal (Medhini, Manya): it belongs in the ledger's reconcilable key. `FactKey` and the invariant already include it, so reconciliation is correct today. What changes is `ReconcilableUnit` in `ledger.py`, which then gets a fourth field. Medhini and Siddartha review that change.
-2. **Blank keys.** Its docstring says accession and local code are "kept exactly as authored, even when blank". This document trims them (D6) and gives a blank key no unit at all (D7). Proposal: follow this document. A ledger entry for a key-quarantined fact then needs a shape without a unit, holding its source row and reason. Decide that shape together.
+1. **`source_system_id`.** Decided: it belongs in the ledger's reconcilable key. `FactKey` and the invariant already include it, so reconciliation is correct today. What changes is `ReconcilableUnit` in `ledger.py`, which then gets a fourth field. Medhini and Siddartha review that change.
+2. **Blank keys.** Its docstring says accession and local code are "kept exactly as authored, even when blank". This document trims them (D6) and gives a blank key no unit at all (D7). Decided: follow this document. A ledger entry for a key-quarantined fact then needs a shape without a unit, holding its source row and reason. Decide that shape together.
 
 - `record` is evidence of where the fact came from. It is **not** part of the fact's identity.
 - A missing key part is a data error, so it is returned, not raised (project convention).
 - `len(facts) + len(quarantined)` is the number of facts that went in. Every quarantined key counts as one fact with the outcome `QUARANTINED`.
 - **The invariant includes them.** `assert_invariant(facts_in, outcomes, key_quarantined)` takes the key quarantines' source coordinates and counts each one as one fact in and one `QUARANTINED` outcome. One row cannot be passed twice. Before this fix, the invariant on actual outcomes saw only facts with a key, so a file with quarantined rows reported a smaller "facts in" than it had.
-- Names are proposals. Agree them in the session.
+- Names are agreed as written.
 
 ## D6. Raw or normalised key values
 
-**Proposal:** build the key from values normalised by `trim@v1` (leading and trailing whitespace removed), with no change of case. Record the rule in `ResultFact.key_rule`.
+**Decision:** build the key from values normalised by `trim@v1` (leading and trailing whitespace removed), with no change of case. Record the rule in `ResultFact.key_rule`.
 
 - `" LAB0231"` and `LAB0231` are then the same code.
 - `lab0231` and `LAB0231` stay different. Case is not changed, because some systems treat it as meaningful.
@@ -201,7 +202,7 @@ Before the commit, the two differences were:
 
 A key part is **missing** if it is empty or contains only whitespace after `trim@v1`.
 
-**Proposal:**
+**Decision:**
 
 - The row is still counted. It produces one `KeyQuarantine`, with reason `MISSING_ACCESSION` or `MISSING_TEST_CODE` and the exact cell's coordinates.
 - No fact identity is created for it. Do not substitute the row number, a hash of the row or a generated sequence (project rule).
@@ -212,7 +213,7 @@ Fixture 1 has no missing key parts. The test builds its own records for this cas
 
 ## D8. Identical duplicate rows, and accessions shared by patients
 
-**Proposal (Option B):**
+**Decision (Option B):**
 
 - **Exact duplicate rows.** Two or more rows from the same `source_system_id` whose cells are all equal after `trim@v1`. **Every copy** is quarantined as `DUPLICATE_ROW`, with the test code cell's coordinates and the other copies' rows. None becomes a fact, because nothing tells the copies apart (see D3). Each copy is still counted as one fact.
 - **Accession naming more than one patient.** If the rows that share an accession name two or more different patients (compared after `trim@v1`), **every row** of that accession is quarantined as `ACCESSION_PATIENT_CONFLICT`, with the patient cell's coordinates and the accession's other rows. The check covers every row that carries the accession, including rows whose test code is missing.
@@ -221,7 +222,7 @@ Fixture 1 has no missing key parts. The test builds its own records for this cas
 
 *Replaces the earlier draft (two identical rows are two facts, repetitions 1 and 2), which broke the CLAUDE.md identity rule.*
 
-**Open points for the joint review** (implemented as below, and easy to change):
+**Settled details:**
 
 1. A blank patient (empty or whitespace after `trim@v1`) is quarantined as `MISSING_PATIENT_ID` (Likhitha's proposal): the Patient natural key is absent, so CLAUDE.md requires quarantine. It names nobody, so it never causes `ACCESSION_PATIENT_CONFLICT` for the accession's other rows.
 2. Rows that differ only in surrounding whitespace are duplicates, because cells are compared after `trim@v1`, the same rule as the key.
@@ -231,7 +232,7 @@ Fixture 1 has no missing key parts. The test builds its own records for this cas
 
 This is not the golden set. The golden set is written separately, by hand, before any code. This section only agrees which outcome each kind of case belongs to, because that affects the counts.
 
-| Case | Fixture 1 | Proposed outcome | Reason |
+| Case | Fixture 1 | Outcome | Reason |
 |---|---|---|---|
 | Absent with reason | `Not done`, `Sample rejected` | `EMITTED` | An Observation with `dataAbsentReason` and no `value[x]` (project rule). The test was ordered; only the result is absent |
 | Code that cannot be mapped | `ZZ9907` | `QUARANTINED`, reason `UNMAPPED_CODE` | It needs someone to act. `LEDGER_ONLY` is for data that has no place in the target, not data that could not be mapped |
@@ -300,9 +301,13 @@ Write these down if they come up, and move on. None of them changes what a fact 
 
 ## Sign-off
 
+Recorded by Manya on 30 December 2026. Each engineer confirms by approving PR #7.
+
 | Engineer | Agreed |
 |---|---|
-| Manya | |
-| Medhini | |
-| Likhitha | |
-| Siddartha | |
+| Manya | D1 to D9, 30 Dec 2026 |
+| Medhini | D1 to D9, 30 Dec 2026 |
+| Likhitha | D1 to D9, 30 Dec 2026 |
+| Siddartha | D1 to D9, 30 Dec 2026 |
+
+D4 also needs the founder's answer. Record it here, with its date, before Milestone 4.

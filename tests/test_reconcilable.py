@@ -2,9 +2,9 @@
 
 Expected behaviour comes from ``docs/reconcilable-unit.md`` (decisions D1 to
 D9), not from the code. The fixture 1 facts below were written out from
-``fixtures/lab_001.csv`` by reading it. While that document is a draft, the
-session may change a decision: change the document, then this test, then
-the code. Never the other way round.
+``fixtures/lab_001.csv`` by reading it. The decisions are agreed. To change
+one, all four engineers agree, then change the document, then this test,
+then the code. Never the other way round.
 """
 
 import dataclasses
