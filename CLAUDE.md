@@ -30,6 +30,8 @@ Parser → Mapping → Canonical facts → Projection → Validator → Reconcil
   - If projection needs something the canonical layer lacks, log a mapping gap against the source mapping set. Never patch it in projection.
 - Resource identity derives from natural keys in one place. No component invents an id.
   - If a natural key is absent or non-unique, quarantine. Never fall back to a row number, a hash of the whole row, or a generated sequence.
+  - Exception: when the source has no repetition field, repetition is assigned in file order, starting at 1, among rows from the same patient that share accession and local code but differ in at least one other cell (genuine repeats). It is part of the natural key, not a fallback (`docs/reconcilable-unit.md`, D3). Exact duplicate rows are never numbered: quarantine every copy as `DUPLICATE_ROW`. An accession naming more than one patient is quarantined as `ACCESSION_PATIENT_CONFLICT` (D8).
+  - Known limitation: repetition is numbered within one file and by file order. A reordered or corrected resend can give a repeat a different id, and the same accession and local code in two files get the same id, so a different result in a later file replaces the earlier one (D4), pending the founder's decision.
 - Field mapping and terminology mapping are separate objects with separate approval.
 - AI emits candidates only. It never writes to approved tables or to output.
 
