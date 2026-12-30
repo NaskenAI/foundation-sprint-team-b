@@ -264,7 +264,9 @@ def evaluate(
     )
     try:
         report = assert_invariant(
-            [fact.key for fact in expected], [(f.key, f.outcome) for f in expected]
+            [fact.key for fact in expected],
+            [(f.key, f.outcome) for f in expected],
+            [q.coordinates for q in units.quarantined],
         )
         lines.append(f"  Invariant, golden set:       holds ({report.equation()})")
     except ReconciliationError as error:
