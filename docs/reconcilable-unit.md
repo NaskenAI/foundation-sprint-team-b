@@ -103,7 +103,7 @@ Under D3, if the same results arrive in a different order, the repeats are numbe
 - A reordered file counts as a different extraction, not the same file. It may give genuine repeats different identities.
 - Record it as a known limitation, and raise it with the founder as part of decision 3 (deterministic identity) before Milestone 4 starts. Milestone 4 does not start until this is written down and the founder has answered.
 
-This affects only facts with repetition 2 or more. In fixture 1 that is one pair of rows. Exact copies are not affected: D8 quarantines them in any order.
+**Which facts are affected:** any fact that shares its `(source_system_id, accession, local_test_code)` group with another row, in the same file or in another file. That includes repetition 1: in the second effect below, the result at repetition 1 changes. A fact alone in its group, in every file it appears in, is not affected. In fixture 1 the only such group is rows 2 and 4. Exact copies are never numbered: D8 quarantines them in any order.
 
 **Known limitation (to record before Milestone 4):** the identity of a genuine repeat depends on file order. If a source re-sends the same results in a different order, repeats in the same `(source_system_id, accession, local_test_code)` group may swap identities.
 
@@ -120,6 +120,18 @@ In Milestone 4 the id that `1.6` had (repetition 1) now belongs to `3.4`, and `1
 - It affects only groups with more than one row. Nothing is lost or double-counted, and the invariant still holds.
 - Included in the founder question, with D4. Possible later mitigations, none proposed yet: a source result sequence number where one exists, or a review item when a group's repetitions change between extractions.
 
+**Third effect: the same key in two files** (raised by Medhini). `reconcilable_units` takes one file at a time and numbers repetition within that file. So the same accession and test code in two files from the same source system both get repetition 1, and the same key:
+
+| File | Row for `ACC-1` + `LAB0412` | Key |
+|---|---|---|
+| First delivery | `3.4` | `(S, ACC-1, LAB0412, 1)` |
+| Later delivery | `1.6` | `(S, ACC-1, LAB0412, 1)` |
+
+- If the later file resends the same result, the same key is what we want: re-processing is idempotent and creates no duplicate.
+- If the later file carries a different result for that accession and test (a repeat run delivered later, or a corrected value), it gets the same key, so in Milestone 4 the same id. It replaces the first result, which is then no longer emitted under its own id.
+- The key alone cannot tell these two cases apart. Each file's reconciliation still balances, because the invariant runs per file. Across files, the ledger holds two entries with the same key.
+- Included in the founder question, with D4. No mitigation is proposed yet. One option for later: carry the extraction or file identity in the ledger, so a key seen again with a different value raises a review item.
+
 ## D5. Function signature
 
 `reconcilable_unit(record) -> ResultFact` cannot assign repetition, because repetition depends on other rows. It also cannot return several facts for one row.
@@ -131,10 +143,13 @@ As implemented in `src/foundation_sprint/reconcilable.py`:
 ```python
 @dataclass(frozen=True, slots=True)
 class ResultFact:
-    source_system_id: str
-    unit: ReconcilableUnit          # from ledger.py: accession, local_code, repetition
+    unit: ReconcilableUnit          # from ledger.py: source_system_id, accession,
+                                    # local_code, repetition
     record: SourceCoordinates       # where it came from: file and row, column = TEST_CODE
     key_rule: str                   # normalisation rule applied to key parts: "trim@v1"
+
+    source_system_id: str           # property: unit.source_system_id
+    key: FactKey                    # property: (source_system_id, accession, local_code, repetition)
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,24 +180,17 @@ def reconcilable_units(
     ...
 ```
 
-`KeyColumns` names the accession and test code columns, because those names belong to one source schema (`ACC_NO` and `TEST_CODE` in fixture 1).
+`KeyColumns` names the accession, test code and patient columns, because those names belong to one source schema (`ACC_NO`, `TEST_CODE` and `PATIENT_ID` in fixture 1). The patient column is not part of the key: it is read only for `MISSING_PATIENT_ID` and `ACCESSION_PATIENT_CONFLICT`.
 
 - Records must come from one file, with row numbers increasing. Anything else raises `ValueError`: a reordered file is read again, not sorted here (D4).
 - `ResultFact.unit` reuses `ReconcilableUnit` from the Source Fact Ledger (Milestone 2), so there is one definition of the unit, not two.
 
-**Ledger changes: made in their own commit, for review.** The ledger's `ReconcilableUnit` (Milestone 2) differed from this document in two ways. The change is a separate commit on this branch, so Medhini and Siddartha can review it on its own. Agreed with D5 to D7.
-
-What the commit does:
+**Ledger changes (agreed, reviewed by Medhini and Siddartha).** The Milestone 2 ledger had no `source_system_id` in `ReconcilableUnit`, and kept blank key parts in a unit. Both now follow this document:
 
 - `ReconcilableUnit` has four parts: `source_system_id`, `accession`, `local_code`, `repetition`. Every text part must be non-blank and already `trim@v1`, otherwise it raises (a programming error).
 - `LedgerEntry` gets `source_system_id`, and `reconcilable_unit` may be `None`. `None` is allowed only for `QUARANTINED`. The entry still keeps its system, its exact coordinates (`value.coordinates`), its raw value and its reason code (Likhitha's point on D5 to D7). If a unit is present, its system must match the entry's.
 - `fact_id` is required when the entry has a unit, and must be `None` when it has none (Siddartha's review). D7 creates no identity for a keyless fact, so the ledger does not give it a made-up id either. It is identified by `source_system_id` plus file, row and column. "No unit" covers every fact with no valid key: a missing key part, a missing patient, a patient conflict or a duplicate row.
 - `ResultFact.source_system_id` now comes from the unit, so it is stored once.
-
-Before the commit, the two differences were:
-
-1. **`source_system_id`.** Decided: it belongs in the ledger's reconcilable key. `FactKey` and the invariant already include it, so reconciliation is correct today. What changes is `ReconcilableUnit` in `ledger.py`, which then gets a fourth field. Medhini and Siddartha review that change.
-2. **Blank keys.** Its docstring says accession and local code are "kept exactly as authored, even when blank". This document trims them (D6) and gives a blank key no unit at all (D7). Decided: follow this document. A ledger entry for a key-quarantined fact then needs a shape without a unit, holding its source row and reason. Decide that shape together.
 
 - `record` is evidence of where the fact came from. It is **not** part of the fact's identity.
 - A missing key part is a data error, so it is returned, not raised (project convention).
@@ -286,7 +294,7 @@ One test module, agreed by all four engineers. It must check:
 7. Two identical rows give two `DUPLICATE_ROW` quarantines and no fact. Genuine repeats get repetitions 1 and 2. An accession naming two patients quarantines every row of it as `ACCESSION_PATIENT_CONFLICT`. Precedence follows D8.
 8. Every fact points back to its source row.
 9. `len(facts) + len(quarantined)` equals the number of facts that went in, and every input row appears exactly once.
-10. The invariant counts key quarantines on both sides, and they cannot stand in for a dropped keyed fact (`tests/test_reconciliation.py`).
+10. The invariant counts key quarantines on both sides, and they cannot stand in for a dropped keyed fact (`tests/test_reconciliation.py`). The `make eval` report does the same for a file with a blank accession row: 3 rows give "3 facts in", for the golden set and for actual outcomes (`tests/test_evaluation.py`).
 
 ## Not decided here
 
