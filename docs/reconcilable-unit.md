@@ -176,6 +176,7 @@ What the commit does:
 
 - `ReconcilableUnit` has four parts: `source_system_id`, `accession`, `local_code`, `repetition`. Every text part must be non-blank and already `trim@v1`, otherwise it raises (a programming error).
 - `LedgerEntry` gets `source_system_id`, and `reconcilable_unit` may be `None`. `None` is allowed only for `QUARANTINED`. The entry still keeps its system, its exact coordinates (`value.coordinates`), its raw value and its reason code (Likhitha's point on D5 to D7). If a unit is present, its system must match the entry's.
+- `fact_id` is required when the entry has a unit, and must be `None` when it has none (Siddartha's review). D7 creates no identity for a keyless fact, so the ledger does not give it a made-up id either. It is identified by `source_system_id` plus file, row and column. "No unit" covers every fact with no valid key: a missing key part, a missing patient, a patient conflict or a duplicate row.
 - `ResultFact.source_system_id` now comes from the unit, so it is stored once.
 
 Before the commit, the two differences were:

@@ -338,7 +338,8 @@ def test_repetition_must_be_a_whole_number(repetition: Any) -> None:
 )
 def test_fact_with_no_unit_is_recorded_as_quarantined(reason_code: str) -> None:
     """A fact with no valid key is data, not a crash. It keeps its system,
-    its exact source coordinates and its reason, with no unit invented."""
+    its exact source coordinates and its reason, with no unit and no fact id
+    invented (D7)."""
     cell = SourceValue(
         raw="  ",
         normalized=None,
@@ -347,7 +348,7 @@ def test_fact_with_no_unit_is_recorded_as_quarantined(reason_code: str) -> None:
         coordinates=SourceCoordinates(file=FILE, row=7, column="ACC_NO"),
     )
     entry = LedgerEntry(
-        fact_id="fct_example_0003",
+        fact_id=None,
         source_system_id=SYSTEM,
         value=cell,
         reconcilable_unit=None,
@@ -355,6 +356,7 @@ def test_fact_with_no_unit_is_recorded_as_quarantined(reason_code: str) -> None:
     )
 
     assert entry.reconcilable_unit is None
+    assert entry.fact_id is None
     assert entry.source_system_id == SYSTEM
     assert entry.source_coordinates == SourceCoordinates(FILE, 7, "ACC_NO")
     assert entry.raw_value == "  "
@@ -375,7 +377,7 @@ def test_fact_with_no_unit_must_be_quarantined(status: PlacementStatus) -> None:
 
     with pytest.raises(ValueError, match="must be QUARANTINED"):
         LedgerEntry(
-            fact_id="fct_example_0005",
+            fact_id=None,
             source_system_id=SYSTEM,
             value=make_value(),
             reconcilable_unit=None,
@@ -387,12 +389,30 @@ def test_fact_with_no_unit_must_be_quarantined(status: PlacementStatus) -> None:
 def test_entry_must_name_its_source_system(blank: Any) -> None:
     with pytest.raises(ValueError, match="source_system_id"):
         LedgerEntry(
-            fact_id="fct_example_0007",
+            fact_id=None,
             source_system_id=blank,
             value=make_value(),
             reconcilable_unit=None,
             placement=not_emitted(PlacementStatus.QUARANTINED),
         )
+
+
+def test_fact_with_no_unit_must_not_be_given_a_fact_id() -> None:
+    """D7: no identity is created for a fact with no valid key. A made-up id
+    would be one. The fact is found by its system and coordinates instead."""
+    with pytest.raises(ValueError, match="has no fact_id"):
+        LedgerEntry(
+            fact_id="fct_example_0009",
+            source_system_id=SYSTEM,
+            value=make_value(),
+            reconcilable_unit=None,
+            placement=not_emitted(PlacementStatus.QUARANTINED),
+        )
+
+
+def test_fact_with_a_unit_must_be_given_a_fact_id() -> None:
+    with pytest.raises(ValueError, match="fact_id must not be empty"):
+        dataclasses.replace(make_entry(emitted()), fact_id=None)
 
 
 def test_entry_system_must_match_its_unit() -> None:
@@ -449,7 +469,7 @@ def test_entry_for_a_value_that_failed_to_parse_keeps_the_raw_text() -> None:
 
 @pytest.mark.parametrize("fact_id", ["", "   "])
 def test_entry_must_be_given_a_fact_id(fact_id: str) -> None:
-    """The ledger never invents an id. One must be supplied."""
+    """The ledger never invents an id. A fact with a unit must be given one."""
     with pytest.raises(ValueError):
         dataclasses.replace(make_entry(emitted()), fact_id=fact_id)
 
