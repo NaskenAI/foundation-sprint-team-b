@@ -290,14 +290,34 @@ def test_patient_ids_are_compared_after_trim() -> None:
     assert reconcilable_units(rows, KEYS).quarantined == ()
 
 
-def test_blank_patient_is_not_a_conflict() -> None:
-    """A blank patient names nobody. Proposal, open for the team: the Patient
-    natural key (Milestone 6) quarantines it, not the reconcilable unit."""
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_patient_is_a_missing_key_not_a_conflict(blank: str) -> None:
+    """The Patient natural key is absent, so that row is quarantined. A blank
+    patient names nobody, so the accession's other rows stay facts."""
     rows = [
         record(1, "ACC-1", "LAB0231", patient="MRN1"),
-        record(2, "ACC-1", "LAB0412", patient=" "),
+        record(2, "ACC-1", "LAB0412", patient=blank),
     ]
-    assert reconcilable_units(rows, KEYS).quarantined == ()
+    units = reconcilable_units(rows, KEYS)
+    (quarantine,) = units.quarantined
+    assert quarantine.reason is KeyQuarantineReason.MISSING_PATIENT_ID
+    assert quarantine.coordinates == SourceCoordinates(FILE, 2, "PATIENT_ID")
+    assert quarantine.related_rows == ()
+    assert [f.record.row for f in units.facts] == [1]
+
+
+def test_missing_key_part_takes_precedence_over_missing_patient() -> None:
+    units = reconcilable_units([record(1, "", "LAB0231", patient="")], KEYS)
+    assert units.quarantined[0].reason is KeyQuarantineReason.MISSING_ACCESSION
+
+
+def test_missing_patient_takes_precedence_over_duplicate() -> None:
+    rows = [
+        record(1, "ACC-1", "LAB0231", patient="", value="5.0"),
+        record(2, "ACC-1", "LAB0231", patient="", value="5.0"),
+    ]
+    reasons = [q.reason for q in reconcilable_units(rows, KEYS).quarantined]
+    assert reasons == [KeyQuarantineReason.MISSING_PATIENT_ID] * 2
 
 
 def test_fixture_1_has_no_conflicts_and_no_duplicates() -> None:

@@ -146,7 +146,7 @@ class KeyColumns:
 @dataclass(frozen=True, slots=True)
 class KeyQuarantine:
     source_system_id: str
-    reason: KeyQuarantineReason     # MISSING_ACCESSION, MISSING_TEST_CODE,
+    reason: KeyQuarantineReason     # MISSING_ACCESSION, MISSING_TEST_CODE, MISSING_PATIENT_ID,
                                     # ACCESSION_PATIENT_CONFLICT, DUPLICATE_ROW
     coordinates: SourceCoordinates  # the exact cell that caused it
     related_rows: tuple[int, ...]   # the other rows in the same conflict or duplicate set
@@ -208,14 +208,14 @@ Fixture 1 has no missing key parts. The test builds its own records for this cas
 
 - **Exact duplicate rows.** Two or more rows from the same `source_system_id` whose cells are all equal after `trim@v1`. **Every copy** is quarantined as `DUPLICATE_ROW`, with the test code cell's coordinates and the other copies' rows. None becomes a fact, because nothing tells the copies apart (see D3). Each copy is still counted as one fact.
 - **Accession naming more than one patient.** If the rows that share an accession name two or more different patients (compared after `trim@v1`), **every row** of that accession is quarantined as `ACCESSION_PATIENT_CONFLICT`, with the patient cell's coordinates and the accession's other rows. The check covers every row that carries the accession, including rows whose test code is missing.
-- **One row, one outcome.** Precedence, first match wins: `MISSING_ACCESSION`, `MISSING_TEST_CODE`, `ACCESSION_PATIENT_CONFLICT`, `DUPLICATE_ROW`, fact.
+- **One row, one outcome.** Precedence, first match wins: `MISSING_ACCESSION`, `MISSING_TEST_CODE`, `MISSING_PATIENT_ID`, `ACCESSION_PATIENT_CONFLICT`, `DUPLICATE_ROW`, fact.
 - Nothing is removed silently. A quarantined row is visible, has a reason and is counted.
 
 *Replaces the earlier draft (two identical rows are two facts, repetitions 1 and 2), which broke the CLAUDE.md identity rule.*
 
 **Open points for the joint review** (implemented as below, and easy to change):
 
-1. A blank patient names nobody, so it does not cause a conflict. The Patient natural key check (Milestone 6) handles a missing patient.
+1. A blank patient (empty or whitespace after `trim@v1`) is quarantined as `MISSING_PATIENT_ID` (Likhitha's proposal): the Patient natural key is absent, so CLAUDE.md requires quarantine. It names nobody, so it never causes `ACCESSION_PATIENT_CONFLICT` for the accession's other rows.
 2. Rows that differ only in surrounding whitespace are duplicates, because cells are compared after `trim@v1`, the same rule as the key.
 3. Quarantined copies use up no repetition number. With rows `3.4`, `3.4`, `1.6`, the two `3.4` copies are quarantined and `1.6` gets repetition 1.
 
@@ -230,6 +230,7 @@ This is not the golden set. The golden set is written separately, by hand, befor
 | Comparator | `<0.01`, `>1000` | `EMITTED` | Comparator kept |
 | Value and unit in one field | `95.7 mg/dL`, `1.2 mg/dL` | `EMITTED` | Split while parsing, still one fact |
 | Missing key part | none | `QUARANTINED`, reason per D7 | |
+| Blank patient | none | `QUARANTINED`, reason `MISSING_PATIENT_ID` | D8 |
 | Exact duplicate row | none | `QUARANTINED`, reason `DUPLICATE_ROW`, every copy | D8 |
 | Accession naming two patients | none | `QUARANTINED`, reason `ACCESSION_PATIENT_CONFLICT`, every row of the accession | D8 |
 

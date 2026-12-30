@@ -14,6 +14,9 @@ Summary of the rules:
 * A record with a missing accession or test code is still one fact. It gets
   no identity: it is returned as a ``KeyQuarantine`` with the exact cell. No
   row number, row hash or generated sequence stands in for the key.
+* A record with a blank patient is quarantined as ``MISSING_PATIENT_ID``:
+  the Patient natural key is absent. A blank patient names nobody, so it
+  never makes an accession conflict.
 * Every row of an accession that names more than one patient is quarantined
   as ``ACCESSION_PATIENT_CONFLICT``.
 * Every copy of an exact duplicate row is quarantined as ``DUPLICATE_ROW``.
@@ -25,8 +28,8 @@ Summary of the rules:
   counting only the records that become facts.
 
 Each record gets exactly one outcome. Precedence, first match wins: missing
-accession, missing test code, accession patient conflict, duplicate row,
-fact.
+accession, missing test code, missing patient, accession patient conflict,
+duplicate row, fact.
 
 A missing key part is bad data, so it is returned, not raised. Input in the
 wrong order, or from more than one file, is a programming error and raises.
@@ -65,6 +68,7 @@ class KeyQuarantineReason(enum.Enum):
 
     MISSING_ACCESSION = "MISSING_ACCESSION"
     MISSING_TEST_CODE = "MISSING_TEST_CODE"
+    MISSING_PATIENT_ID = "MISSING_PATIENT_ID"
     ACCESSION_PATIENT_CONFLICT = "ACCESSION_PATIENT_CONFLICT"
     DUPLICATE_ROW = "DUPLICATE_ROW"
 
@@ -97,8 +101,8 @@ class ResultFact:
 class KeyQuarantine:
     """A fact that gets no identity. It is counted, and it is QUARANTINED.
 
-    ``coordinates`` is the cell that caused it: the missing key cell, the
-    patient cell for ``ACCESSION_PATIENT_CONFLICT``, or the test code cell
+    ``coordinates`` is the cell that caused it: the missing key or patient
+    cell, the patient cell for ``ACCESSION_PATIENT_CONFLICT``, or the test code cell
     for ``DUPLICATE_ROW``. When both the accession and the test code are
     missing, the accession is reported: the row is still one fact, so it
     gives one quarantine.
@@ -223,6 +227,9 @@ def reconcilable_units(
             quarantine(
                 r, KeyQuarantineReason.MISSING_TEST_CODE, key_columns.local_test_code, []
             )
+            continue
+        if _trimmed(r, key_columns.patient) is None:
+            quarantine(r, KeyQuarantineReason.MISSING_PATIENT_ID, key_columns.patient, [])
             continue
         accession_group = (r.source_system_id, accession)
         if len(patients.get(accession_group, ())) > 1:
