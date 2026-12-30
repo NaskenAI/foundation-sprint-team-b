@@ -21,13 +21,23 @@ Milestone 4 (identity), the fixture 1 golden set and every Milestone 6 implement
 |---|---|---|---|
 | D1 | What is a fact | `(source_system_id, accession, local_test_code, repetition)` | Proposed |
 | D2 | How many facts a row produces | At least one. Fixture 1 produces 20 | Proposed |
-| D3 | How repetition is assigned | File order within the key group, starting at 1 | Proposed |
-| D4 | Dependence on row order | Accepted and recorded. Raised with the founder before Milestone 4 | Proposed |
-| D5 | Function signature | Takes the whole file, returns facts and key quarantines | Proposed |
+| D3 | How repetition is assigned | File order within the key group, starting at 1, for genuine repeats only (Option B) | Proposed, revised |
+| D4 | Dependence on row order | Option (a): accepted and recorded as a known limitation. Raised with the founder before Milestone 4 | Proposed |
+| D5 | Function signature | Takes the whole file, returns facts and key quarantines. `source_system_id` is part of the reconcilable key | Proposed. Ledger change not yet made |
 | D6 | Raw or normalised key values | Normalised by `trim@v1`, rule recorded | Proposed |
 | D7 | Missing key part | Quarantined with a reason code. No fact identity is invented | Proposed |
-| D8 | Identical duplicate rows | Two facts | Proposed |
+| D8 | Identical duplicate rows | Every copy quarantined as `DUPLICATE_ROW`. An accession naming more than one patient quarantines every row of it as `ACCESSION_PATIENT_CONFLICT` (Option B) | Proposed, revised |
 | D9 | Outcome boundaries for fixture 1 edge cases | See D9 | Proposed |
+
+### Where agreement stands
+
+| Engineer | Position |
+|---|---|
+| Medhini | Agrees with D3 and D8 (Option B), D5 (`source_system_id` in the key, `trim@v1`, no artificial key for a missing part), and D4 option (a). Agrees with D1, D2, D6, D7 and D9 if the definitions and tests are consistent |
+| Likhitha, Siddartha | Agree with the approach. Ask that the invariant fix and regression tests are prepared apart from the shared branch, that D3/D8 is checked against CLAUDE.md, and that the D5 to D7 ledger changes are discussed together before integration |
+| Manya | Proposed Option B and D4 option (a) |
+
+Nothing here is `Agreed` until all four sign below.
 
 ## D1. What a fact is
 
@@ -60,10 +70,12 @@ Every row produces at least one fact. A row with no usable result still produces
 
 Fixture 1 has no repetition column. Repetition is derived.
 
-**Proposal:**
+**Proposal (Option B):**
 
-- Group the records by `(source_system_id, accession, local_test_code)`.
+- First remove from numbering every record that is quarantined (D7, D8). Those get no identity and use up no number.
+- Group the remaining records by `(source_system_id, accession, local_test_code)`.
 - Within each group, number the records in file order (`SourceRecord.row`), **starting at 1**.
+- What is left in a group of two or more is a set of **genuine repeats**: rows that differ in at least one cell. Exact copies never reach numbering (D8).
 - Most facts have repetition 1.
 
 The plan's fixture table already calls the repeat "repetition 2", so numbering starts at 1.
@@ -75,19 +87,37 @@ In fixture 1, data rows 2 and 4 (`ACC-2025-114872`, `LAB0412`, values `3.4` and 
 - *Order by collection time.* Rejected: `COLL_DATE` is date-only, and both repeat rows are `28/09/2025`.
 - *Start at 0.* Rejected: it contradicts the plan's wording, and "repetition 1 of 1" reads more naturally in reports.
 
-**Open point for the session:** the project rule says a key must never fall back to "a generated sequence". The proposal is that repetition is a natural part of the key (plan, section 7.4) whose value the source gives by order, not an invented id. Agree this in the session, or choose another way to tell repeats apart.
+**Checked against CLAUDE.md.** The rule is: *"If a natural key is absent or non-unique, quarantine. Never fall back to a row number, a hash of the whole row, or a generated sequence."*
+
+- For genuine repeats, repetition is a natural part of the key (plan, sections 7.3 and 7.4). The rows really are different results, and the source gives their order. This is not an invented id.
+- For exact copies, the rows cannot be told apart. Numbering them 1 and 2 would be a generated sequence covering up a non-unique key, which breaks the rule. The earlier draft of D8 (two facts) did exactly that. Option B quarantines them instead, as the plan's `test_duplicate_natural_key_quarantines` requires.
 
 ## D4. Dependence on row order
 
 Under D3, if the same results arrive in a different order, the repeats are numbered differently. The fixture README notes that Synthea may write rows in a different order on two runs. Milestone 4 derives UUIDv5 ids from this key, so a change of order changes ids.
 
-**Proposal:**
+**Proposal (option a, recommended to the founder):**
 
 - Accept this for the source formats we know.
-- A reordered file counts as a different extraction, not the same file.
-- Record it as a known limitation, and raise it with the founder as part of decision 3 (deterministic identity) before Milestone 4 starts.
+- A reordered file counts as a different extraction, not the same file. It may give genuine repeats different identities.
+- Record it as a known limitation, and raise it with the founder as part of decision 3 (deterministic identity) before Milestone 4 starts. Milestone 4 does not start until this is written down and the founder has answered.
 
-This affects only facts with repetition 2 or more. In fixture 1 that is one pair of rows.
+This affects only facts with repetition 2 or more. In fixture 1 that is one pair of rows. Exact copies are not affected: D8 quarantines them in any order.
+
+**Known limitation (to record before Milestone 4):** the identity of a genuine repeat depends on file order. If a source re-sends the same results in a different order, repeats in the same `(source_system_id, accession, local_test_code)` group may swap identities.
+
+**Second effect: a corrected resend can move an identity to a different result** (raised by Medhini). Quarantined copies use up no number (D8, open point 3). So when the source fixes the data and resends, the numbering changes:
+
+| Send | Rows in the group | Outcome |
+|---|---|---|
+| First | `3.4`, `3.4`, `1.6` | Both `3.4` rows are `DUPLICATE_ROW`. `1.6` is repetition 1 |
+| Corrected resend | `3.4`, `1.6` | `3.4` is repetition 1. `1.6` is repetition 2 |
+
+In Milestone 4 the id that `1.6` had (repetition 1) now belongs to `3.4`, and `1.6` gets a new id. Re-processing would update the Observation that held `1.6` so that it holds `3.4`.
+
+- No other numbering rule removes this. If quarantined copies did use up numbers, `1.6` would be repetition 3 in the first send and 2 in the resend, so its id would still change. Any numbering based on order shifts when rows are added or removed earlier in the group.
+- It affects only groups with more than one row. Nothing is lost or double-counted, and the invariant still holds.
+- To discuss in the session, and included in the founder question. Possible later mitigations, none proposed yet: a source result sequence number where one exists, or a review item when a group's repetitions change between extractions.
 
 ## D5. Function signature
 
@@ -107,10 +137,19 @@ class ResultFact:
 
 
 @dataclass(frozen=True, slots=True)
+class KeyColumns:
+    accession: str                  # ACC_NO in fixture 1
+    local_test_code: str            # TEST_CODE
+    patient: str                    # PATIENT_ID. Not part of the key: read only for D8
+
+
+@dataclass(frozen=True, slots=True)
 class KeyQuarantine:
     source_system_id: str
-    reason: KeyQuarantineReason     # MISSING_ACCESSION, MISSING_TEST_CODE
-    coordinates: SourceCoordinates  # the exact cell that made the key incomplete
+    reason: KeyQuarantineReason     # MISSING_ACCESSION, MISSING_TEST_CODE,
+                                    # ACCESSION_PATIENT_CONFLICT, DUPLICATE_ROW
+    coordinates: SourceCoordinates  # the exact cell that caused it
+    related_rows: tuple[int, ...]   # the other rows in the same conflict or duplicate set
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,14 +169,15 @@ def reconcilable_units(
 - Records must come from one file, with row numbers increasing. Anything else raises `ValueError`: a reordered file is read again, not sorted here (D4).
 - `ResultFact.unit` reuses `ReconcilableUnit` from the Source Fact Ledger (Milestone 2), so there is one definition of the unit, not two.
 
-**Open point for the session: the ledger's `ReconcilableUnit` differs from this document in two ways.**
+**Ledger changes: proposed, not made.** The ledger's `ReconcilableUnit` (Milestone 2) differs from this document in two ways. The team agreed to discuss them together before integration, so `ledger.py` is unchanged on this branch.
 
-1. It has no `source_system_id`. Here it is kept on `ResultFact`, beside the unit. Decide whether it belongs inside `ReconcilableUnit`.
-2. Its docstring says accession and local code are "kept exactly as authored, even when blank". This document trims them (D6) and gives a blank key no unit at all (D7). Decide which is right, then change the other.
+1. **`source_system_id`.** Proposal (Medhini, Manya): it belongs in the ledger's reconcilable key. `FactKey` and the invariant already include it, so reconciliation is correct today. What changes is `ReconcilableUnit` in `ledger.py`, which then gets a fourth field. Medhini and Siddartha review that change.
+2. **Blank keys.** Its docstring says accession and local code are "kept exactly as authored, even when blank". This document trims them (D6) and gives a blank key no unit at all (D7). Proposal: follow this document. A ledger entry for a key-quarantined fact then needs a shape without a unit, holding its source row and reason. Decide that shape together.
 
 - `record` is evidence of where the fact came from. It is **not** part of the fact's identity.
 - A missing key part is a data error, so it is returned, not raised (project convention).
 - `len(facts) + len(quarantined)` is the number of facts that went in. Every quarantined key counts as one fact with the outcome `QUARANTINED`.
+- **The invariant includes them.** `assert_invariant(facts_in, outcomes, key_quarantined)` takes the key quarantines' source coordinates and counts each one as one fact in and one `QUARANTINED` outcome. One row cannot be passed twice. Before this fix, the invariant on actual outcomes saw only facts with a key, so a file with quarantined rows reported a smaller "facts in" than it had.
 - Names are proposals. Agree them in the session.
 
 ## D6. Raw or normalised key values
@@ -162,9 +202,22 @@ A key part is **missing** if it is empty or contains only whitespace after `trim
 
 Fixture 1 has no missing key parts. The test builds its own records for this case.
 
-## D8. Identical duplicate rows
+## D8. Identical duplicate rows, and accessions shared by patients
 
-**Proposal:** two identical rows are **two facts**, with repetitions 1 and 2. Duplicates are never removed silently. If the project later decides to remove them, that becomes a named `EXCLUDED` rule, so the removal is visible and counted.
+**Proposal (Option B):**
+
+- **Exact duplicate rows.** Two or more rows from the same `source_system_id` whose cells are all equal after `trim@v1`. **Every copy** is quarantined as `DUPLICATE_ROW`, with the test code cell's coordinates and the other copies' rows. None becomes a fact, because nothing tells the copies apart (see D3). Each copy is still counted as one fact.
+- **Accession naming more than one patient.** If the rows that share an accession name two or more different patients (compared after `trim@v1`), **every row** of that accession is quarantined as `ACCESSION_PATIENT_CONFLICT`, with the patient cell's coordinates and the accession's other rows. The check covers every row that carries the accession, including rows whose test code is missing.
+- **One row, one outcome.** Precedence, first match wins: `MISSING_ACCESSION`, `MISSING_TEST_CODE`, `ACCESSION_PATIENT_CONFLICT`, `DUPLICATE_ROW`, fact.
+- Nothing is removed silently. A quarantined row is visible, has a reason and is counted.
+
+*Replaces the earlier draft (two identical rows are two facts, repetitions 1 and 2), which broke the CLAUDE.md identity rule.*
+
+**Open points for the joint review** (implemented as below, and easy to change):
+
+1. A blank patient names nobody, so it does not cause a conflict. The Patient natural key check (Milestone 6) handles a missing patient.
+2. Rows that differ only in surrounding whitespace are duplicates, because cells are compared after `trim@v1`, the same rule as the key.
+3. Quarantined copies use up no repetition number. With rows `3.4`, `3.4`, `1.6`, the two `3.4` copies are quarantined and `1.6` gets repetition 1.
 
 ## D9. Outcome boundaries for the fixture 1 edge cases
 
@@ -177,6 +230,8 @@ This is not the golden set. The golden set is written separately, by hand, befor
 | Comparator | `<0.01`, `>1000` | `EMITTED` | Comparator kept |
 | Value and unit in one field | `95.7 mg/dL`, `1.2 mg/dL` | `EMITTED` | Split while parsing, still one fact |
 | Missing key part | none | `QUARANTINED`, reason per D7 | |
+| Exact duplicate row | none | `QUARANTINED`, reason `DUPLICATE_ROW`, every copy | D8 |
+| Accession naming two patients | none | `QUARANTINED`, reason `ACCESSION_PATIENT_CONFLICT`, every row of the accession | D8 |
 
 ## Fixture 1: the 20 facts
 
@@ -205,7 +260,7 @@ This is not the golden set. The golden set is written separately, by hand, befor
 | 19 | ACC-2024-114876 | LAB0518 | 1 |
 | 20 | ACC-2025-114877 | LAB0231 | 1 |
 
-20 facts, no key quarantines.
+20 facts, no key quarantines. Rows 2 and 4 differ (`3.4` and `1.6`), so they are genuine repeats, not duplicates. No accession names two patients. Option B leaves this table and the golden set unchanged.
 
 ## The test
 
@@ -217,9 +272,10 @@ One test module, agreed by all four engineers. It must check:
 4. A blank accession gives one `KeyQuarantine` with `MISSING_ACCESSION` and the cell's coordinates, and no fact.
 5. Two rows with blank accessions and the same code give two quarantines, not one fact with repetition 2.
 6. Whitespace around a key value does not change the key (`trim@v1`), and case does.
-7. Two identical rows give two facts, with repetitions 1 and 2.
+7. Two identical rows give two `DUPLICATE_ROW` quarantines and no fact. Genuine repeats get repetitions 1 and 2. An accession naming two patients quarantines every row of it as `ACCESSION_PATIENT_CONFLICT`. Precedence follows D8.
 8. Every fact points back to its source row.
-9. `len(facts) + len(quarantined)` equals the number of facts that went in.
+9. `len(facts) + len(quarantined)` equals the number of facts that went in, and every input row appears exactly once.
+10. The invariant counts key quarantines on both sides, and they cannot stand in for a dropped keyed fact (`tests/test_reconciliation.py`).
 
 ## Not decided here
 

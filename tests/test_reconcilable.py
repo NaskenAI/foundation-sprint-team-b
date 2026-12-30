@@ -1,7 +1,7 @@
 """Tests for the reconcilable unit: what one countable fact is.
 
 Expected behaviour comes from ``docs/reconcilable-unit.md`` (decisions D1 to
-D8), not from the code. The fixture 1 facts below were written out from
+D9), not from the code. The fixture 1 facts below were written out from
 ``fixtures/lab_001.csv`` by reading it. While that document is a draft, the
 session may change a decision: change the document, then this test, then
 the code. Never the other way round.
@@ -23,7 +23,9 @@ from foundation_sprint.source_csv import trimmed_value
 
 SYSTEM = "DEMO_LIS"
 FILE = "fixtures/lab_001.csv"
-KEYS = KeyColumns(accession="ACC_NO", local_test_code="TEST_CODE")
+KEYS = KeyColumns(accession="ACC_NO", local_test_code="TEST_CODE", patient="PATIENT_ID")
+DUPLICATE_ROW = KeyQuarantineReason.DUPLICATE_ROW
+CONFLICT = KeyQuarantineReason.ACCESSION_PATIENT_CONFLICT
 
 # (row, accession, local_test_code, repetition): decision document, fixture 1 table.
 FIXTURE_1_FACTS = [
@@ -50,16 +52,31 @@ FIXTURE_1_FACTS = [
 ]
 
 
-def record(row: int, accession: str, code: str, *, file: str = FILE) -> SourceRecord:
+def record(
+    row: int,
+    accession: str,
+    code: str,
+    *,
+    file: str = FILE,
+    patient: str = "MRN1",
+    value: str | None = None,
+) -> SourceRecord:
+    """A test row. By default each row has its own result value, so rows are
+    genuine repeats, not exact duplicates, unless ``value`` is given.
+    """
     return SourceRecord(
         source_system_id=SYSTEM,
         schema_id="lab_001",
         file=file,
         row=row,
         values=(
+            trimmed_value(patient, SourceCoordinates(file, row, "PATIENT_ID")),
             trimmed_value(accession, SourceCoordinates(file, row, "ACC_NO")),
             trimmed_value(code, SourceCoordinates(file, row, "TEST_CODE")),
-            trimmed_value("1.0", SourceCoordinates(file, row, "RESULT_VAL")),
+            trimmed_value(
+                value if value is not None else f"{row}.0",
+                SourceCoordinates(file, row, "RESULT_VAL"),
+            ),
         ),
     )
 
@@ -156,11 +173,136 @@ def test_raw_value_is_not_changed_by_the_key() -> None:
     assert row.value("ACC_NO").raw == " ACC-1 "
 
 
-# 7. Two identical rows are two facts.
-def test_identical_rows_are_two_facts() -> None:
-    units = reconcilable_units([record(1, "ACC-1", "LAB0231"), record(2, "ACC-1", "LAB0231")], KEYS)
+# 7. Exact duplicate rows: every copy is quarantined, none becomes a fact.
+#    Numbering copies by file order would be a generated sequence hiding a
+#    non-unique key (CLAUDE.md, identity boundary).
+def test_identical_rows_are_all_quarantined_as_duplicates() -> None:
+    rows = [
+        record(1, "ACC-1", "LAB0231", value="5.0"),
+        record(2, "ACC-1", "LAB0231", value="5.0"),
+    ]
+    units = reconcilable_units(rows, KEYS)
+    assert units.facts == ()
+    assert [(q.reason, q.coordinates.row, q.related_rows) for q in units.quarantined] == [
+        (DUPLICATE_ROW, 1, (2,)),
+        (DUPLICATE_ROW, 2, (1,)),
+    ]
+    assert units.quarantined[0].coordinates == SourceCoordinates(FILE, 1, "TEST_CODE")
+    assert units.fact_count == 2
+
+
+def test_three_copies_give_three_quarantines() -> None:
+    rows = [record(n, "ACC-1", "LAB0231", value="5.0") for n in (1, 2, 3)]
+    units = reconcilable_units(rows, KEYS)
+    assert [q.reason for q in units.quarantined] == [DUPLICATE_ROW] * 3
+    assert units.quarantined[2].related_rows == (1, 2)
+
+
+def test_rows_differing_only_in_whitespace_are_duplicates() -> None:
+    rows = [
+        record(1, "ACC-1", "LAB0231", value="5.0"),
+        record(2, " ACC-1", "LAB0231 ", value=" 5.0 "),
+    ]
+    units = reconcilable_units(rows, KEYS)
+    assert [q.reason for q in units.quarantined] == [DUPLICATE_ROW, DUPLICATE_ROW]
+
+
+def test_genuine_repeats_are_numbered_in_file_order() -> None:
+    """Same accession and code, different values: repeats, not duplicates."""
+    rows = [
+        record(1, "ACC-1", "LAB0412", value="3.4"),
+        record(2, "ACC-1", "LAB0412", value="1.6"),
+    ]
+    units = reconcilable_units(rows, KEYS)
+    assert units.quarantined == ()
     assert [f.unit.repetition for f in units.facts] == [1, 2]
-    assert len({f.key for f in units.facts}) == 2
+
+
+def test_duplicates_do_not_use_up_a_repetition_number() -> None:
+    """Repetition counts only records that become facts, so it has no gaps."""
+    rows = [
+        record(1, "ACC-1", "LAB0412", value="3.4"),
+        record(2, "ACC-1", "LAB0412", value="3.4"),
+        record(3, "ACC-1", "LAB0412", value="1.6"),
+    ]
+    units = reconcilable_units(rows, KEYS)
+    assert [q.coordinates.row for q in units.quarantined] == [1, 2]
+    assert [(f.record.row, f.unit.repetition) for f in units.facts] == [(3, 1)]
+
+
+def test_duplicates_are_per_source_system() -> None:
+    a = record(1, "ACC-1", "LAB0231", value="5.0")
+    b = dataclasses.replace(
+        record(2, "ACC-1", "LAB0231", value="5.0"), source_system_id="OTHER"
+    )
+    units = reconcilable_units([a, b], KEYS)
+    assert units.quarantined == ()
+    assert len(units.facts) == 2
+
+
+# 7b. An accession naming more than one patient: every row of it is quarantined.
+def test_accession_with_two_patients_quarantines_every_row() -> None:
+    rows = [
+        record(1, "ACC-1", "LAB0231", patient="MRN1"),
+        record(2, "ACC-1", "LAB0412", patient="MRN1"),
+        record(3, "ACC-1", "LAB0518", patient="MRN2"),
+        record(4, "ACC-2", "LAB0231", patient="MRN3"),
+    ]
+    units = reconcilable_units(rows, KEYS)
+    assert [(q.reason, q.coordinates.row, q.related_rows) for q in units.quarantined] == [
+        (CONFLICT, 1, (2, 3)),
+        (CONFLICT, 2, (1, 3)),
+        (CONFLICT, 3, (1, 2)),
+    ]
+    assert units.quarantined[0].coordinates == SourceCoordinates(FILE, 1, "PATIENT_ID")
+    assert [f.record.row for f in units.facts] == [4]
+
+
+def test_patient_conflict_takes_precedence_over_duplicate() -> None:
+    rows = [
+        record(1, "ACC-1", "LAB0231", patient="MRN1", value="5.0"),
+        record(2, "ACC-1", "LAB0231", patient="MRN1", value="5.0"),
+        record(3, "ACC-1", "LAB0412", patient="MRN2"),
+    ]
+    units = reconcilable_units(rows, KEYS)
+    assert [q.reason for q in units.quarantined] == [CONFLICT] * 3
+
+
+def test_row_missing_test_code_still_reveals_a_patient_conflict() -> None:
+    """The check covers every row sharing the accession. That row keeps its
+    own reason: one row, one outcome, missing key first."""
+    rows = [
+        record(1, "ACC-1", "LAB0231", patient="MRN1"),
+        record(2, "ACC-1", "", patient="MRN2"),
+    ]
+    units = reconcilable_units(rows, KEYS)
+    assert [q.reason for q in units.quarantined] == [
+        CONFLICT,
+        KeyQuarantineReason.MISSING_TEST_CODE,
+    ]
+
+
+def test_patient_ids_are_compared_after_trim() -> None:
+    rows = [
+        record(1, "ACC-1", "LAB0231", patient="MRN1"),
+        record(2, "ACC-1", "LAB0412", patient=" MRN1 "),
+    ]
+    assert reconcilable_units(rows, KEYS).quarantined == ()
+
+
+def test_blank_patient_is_not_a_conflict() -> None:
+    """A blank patient names nobody. Proposal, open for the team: the Patient
+    natural key (Milestone 6) quarantines it, not the reconcilable unit."""
+    rows = [
+        record(1, "ACC-1", "LAB0231", patient="MRN1"),
+        record(2, "ACC-1", "LAB0412", patient=" "),
+    ]
+    assert reconcilable_units(rows, KEYS).quarantined == ()
+
+
+def test_fixture_1_has_no_conflicts_and_no_duplicates() -> None:
+    reasons = {q.reason for q in load_units(LAB_001).quarantined}
+    assert reasons.isdisjoint({CONFLICT, DUPLICATE_ROW})
 
 
 # 8. Every fact points back to its source row.
@@ -179,9 +321,21 @@ def test_source_row_is_not_part_of_identity() -> None:
 
 # 9. facts + quarantines = facts that went in.
 def test_every_record_is_counted_once() -> None:
-    rows = [record(1, "ACC-1", "A"), record(2, "", "A"), record(3, "ACC-1", "A")]
+    rows = [
+        record(1, "ACC-1", "A"),
+        record(2, "", "A"),
+        record(3, "ACC-1", "A"),
+        record(4, "ACC-2", "B", value="9"),
+        record(5, "ACC-2", "B", value="9"),
+        record(6, "ACC-3", "C", patient="MRN1"),
+        record(7, "ACC-3", "C", patient="MRN2"),
+    ]
     units = reconcilable_units(rows, KEYS)
     assert units.fact_count == len(rows) == len(units.facts) + len(units.quarantined)
+    every_row = sorted(
+        [f.record.row for f in units.facts] + [q.coordinates.row for q in units.quarantined]
+    )
+    assert every_row == [r.row for r in rows]
 
 
 def test_repetition_is_per_source_system() -> None:

@@ -89,7 +89,9 @@ LAB_001: Final = FixtureSpec(
         "REF_RANGE",
         "COLL_DATE",
     ),
-    key_columns=KeyColumns(accession="ACC_NO", local_test_code="TEST_CODE"),
+    key_columns=KeyColumns(
+        accession="ACC_NO", local_test_code="TEST_CODE", patient="PATIENT_ID"
+    ),
 )
 
 
@@ -276,7 +278,9 @@ def evaluate(
         lines.append(f"  Actual outcomes:             {_of(len(actual_by_key), total)}")
         lines.append(f"  Outcome matches:             {_of(matches, total)}")
         try:
-            report = assert_invariant(facts_in, actual)
+            report = assert_invariant(
+                facts_in, actual, [q.coordinates for q in units.quarantined]
+            )
             lines.append(f"  Invariant, actual:           holds ({report.equation()})")
         except ReconciliationError as error:
             passed = False

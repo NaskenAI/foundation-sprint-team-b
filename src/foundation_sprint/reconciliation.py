@@ -11,6 +11,12 @@ Counts alone could balance with one fact dropped and another invented; this
 check cannot be made to pass by adjusting a number, only by restoring the
 fact.
 
+Facts with no identity (``KeyQuarantine``: missing key part, accession
+patient conflict, duplicate row) have no ``FactKey``. They still went in, so
+they are passed separately by their source row and counted on both sides:
+one fact in, one ``QUARANTINED`` outcome. Leaving them out would let a file
+with quarantined rows report a smaller "facts in" than it has.
+
 A violation is a release-blocking defect, so it raises.
 """
 
@@ -18,6 +24,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
+from foundation_sprint.entities import SourceCoordinates
 from foundation_sprint.ledger import PlacementStatus
 from foundation_sprint.reconcilable import FactKey
 
@@ -72,12 +79,22 @@ class ReconciliationReport:
 def assert_invariant(
     facts_in: Iterable[FactKey],
     outcomes: Iterable[tuple[FactKey, PlacementStatus]],
+    key_quarantined: Iterable[SourceCoordinates] = (),
 ) -> ReconciliationReport:
     """Check that every fact in has exactly one outcome. Raise if not.
 
     ``facts_in`` must not repeat a key: a repeated key means the reconcilable
     unit is wrong, which raises ``ValueError``.
+
+    ``key_quarantined`` are the facts that got no identity, one per source
+    row. Each is one fact in and one ``QUARANTINED`` outcome. The same row
+    given twice raises ``ValueError``: one row is one fact.
     """
+    quarantined_rows = [(c.file, c.row) for c in key_quarantined]
+    repeated_rows = [row for row, n in Counter(quarantined_rows).items() if n > 1]
+    if repeated_rows:
+        raise ValueError(f"key_quarantined repeats source rows: {repeated_rows}")
+
     fact_list = list(facts_in)
     repeated_in = [key for key, n in Counter(fact_list).items() if n > 1]
     if repeated_in:
@@ -93,7 +110,9 @@ def assert_invariant(
         raise ReconciliationError(missing, unexpected, duplicated)
 
     counts = Counter(status for _, status in outcome_list)
-    report = ReconciliationReport(len(fact_list), dict(counts))
+    if quarantined_rows:
+        counts[PlacementStatus.QUARANTINED] += len(quarantined_rows)
+    report = ReconciliationReport(len(fact_list) + len(quarantined_rows), dict(counts))
     # Follows from the checks above. Kept so the equation itself is asserted.
     if report.facts_in != sum(counts.values()):
         raise ReconciliationError(missing, unexpected, duplicated)
